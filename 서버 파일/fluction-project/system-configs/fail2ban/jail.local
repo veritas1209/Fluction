@@ -1,0 +1,55 @@
+[DEFAULT]
+bantime = 3600
+findtime = 600
+maxretry = 5
+backend = auto
+
+# 화이트리스트 — 절대 차단하지 않음
+# - 127.0.0.1/8, ::1 : localhost
+# - 172.140.0.0/15  : 학교 내부망 (172.140.x.x ~ 172.141.x.x 포괄)
+# - 218.154.196.81  : 본인 외부 IP
+ignoreip = 127.0.0.1/8 ::1 172.140.0.0/15 218.154.196.81
+
+[sshd]
+enabled = true
+
+# ─── nginx-http-auth: 401/403 nginx auth 실패 ───
+[nginx-http-auth]
+enabled = true
+port = http,https
+logpath = /var/log/nginx/error.log
+maxretry = 5
+
+# ─── nginx-botsearch: wp-login, phpmyadmin 같은 봇 스캐닝 ───
+[nginx-botsearch]
+enabled = true
+port = http,https
+logpath = /var/log/nginx/access.log
+maxretry = 2
+
+# ─── nginx-bad-request: 400 응답 받는 변형 공격 (cgi-bin/.%2e 같은거) ───
+[nginx-bad-request]
+enabled = true
+port = http,https
+logpath = /var/log/nginx/access.log
+maxretry = 3
+findtime = 300
+
+# ─── nginx-noscript: .php, .aspx 등 없는 스크립트 요청 (스캐너 봇) ───
+[nginx-noscript]
+enabled = true
+port = http,https
+filter = nginx-noscript
+logpath = /var/log/nginx/access.log
+maxretry = 2
+findtime = 600
+
+# ─── fluction-auth-fail: 우리 앱 로그인 실패 brute force ───
+[fluction-auth-fail]
+enabled = true
+port = http,https
+filter = fluction-auth-fail
+logpath = /var/log/nginx/access.log
+maxretry = 5
+findtime = 600
+bantime = 1800

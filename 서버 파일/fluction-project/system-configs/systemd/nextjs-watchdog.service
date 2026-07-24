@@ -1,0 +1,10 @@
+[Unit]
+Description=Next.js Watchdog
+After=nextjs.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'curl -sf http://localhost:3000 || systemctl restart nextjs'
+
+[Install]
+WantedBy=multi-user.target

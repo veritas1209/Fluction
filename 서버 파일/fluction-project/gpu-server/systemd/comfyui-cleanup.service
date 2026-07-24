@@ -1,0 +1,11 @@
+[Unit]
+Description=ComfyUI Output Image Cleanup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cleanup-images.sh
+# 보안 강화
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/data/ComfyUI/output
+PrivateTmp=true

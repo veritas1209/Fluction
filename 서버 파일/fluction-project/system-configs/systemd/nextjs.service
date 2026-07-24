@@ -1,0 +1,33 @@
+[Unit]
+Description=Next.js Web Server
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/limbus
+ExecStart=/usr/bin/npm run start -- --port 3000
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+
+# ─── 보안 강화 (검증된 안전 옵션) ───
+# 새 권한 획득 차단 (setuid 등)
+NoNewPrivileges=true
+
+# 시스템 디렉토리 보호 (단, /home/ubuntu/limbus는 쓰기 허용)
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/limbus
+
+# /tmp 격리
+PrivateTmp=true
+
+# 커널 보호
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+# 로그 식별용
+SyslogIdentifier=nextjs
+
+[Install]
+WantedBy=multi-user.target

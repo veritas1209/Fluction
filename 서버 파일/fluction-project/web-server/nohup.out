@@ -1,0 +1,53 @@
+
+> limbus@0.1.0 build
+> next build --turbopack
+
+   ▲ Next.js 15.5.18 (Turbopack)
+   - Environments: .env.local
+
+   Creating an optimized production build ...
+ ✓ Finished writing to disk in 9ms
+ ✓ Compiled successfully in 4.4s
+   Linting and checking validity of types ...
+
+./app/api/auth/me/route.ts
+13:12  Warning: '_error' is defined but never used.  @typescript-eslint/no-unused-vars
+
+./lib/validate.ts
+59:9  Warning: 'sanitized' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/app/api-reference/config/eslint#disabling-rules
+   Collecting page data ...
+   Generating static pages (0/15) ...
+   Generating static pages (3/15) 
+   Generating static pages (7/15) 
+   Generating static pages (11/15) 
+ ✓ Generating static pages (15/15)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                         Size  First Load JS
+┌ ○ /                            11.7 kB         126 kB
+├ ○ /_not-found                      0 B         114 kB
+├ ƒ /api/auth/check-username         0 B            0 B
+├ ƒ /api/auth/login                  0 B            0 B
+├ ƒ /api/auth/logout                 0 B            0 B
+├ ƒ /api/auth/me                     0 B            0 B
+├ ƒ /api/auth/register               0 B            0 B
+├ ƒ /api/generate                    0 B            0 B
+├ ƒ /api/image                       0 B            0 B
+├ ○ /generate                     9.4 kB         124 kB
+├ ○ /login                       8.45 kB         123 kB
+└ ○ /register                    9.14 kB         124 kB
++ First Load JS shared by all     118 kB
+  ├ chunks/3b6b2abbcd7a158f.js   59.2 kB
+  ├ chunks/8082ab48faca5ea1.js   17.2 kB
+  ├ chunks/bae01d964e8808cf.js   24.4 kB
+  └ other shared chunks (total)  17.1 kB
+
+
+ƒ Middleware                     45.7 kB
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

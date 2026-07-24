@@ -1,0 +1,16 @@
+[Unit]
+Description=Daily MongoDB Backup Timer
+
+[Timer]
+# 매일 03:00 KST = 18:00 UTC 실행
+# DB서버가 UTC 시간이므로 UTC 기준으로 작성
+OnCalendar=*-*-* 18:00:00 UTC
+
+# 서버 꺼져있던 동안 놓친 백업이 있으면 부팅 후 실행
+Persistent=true
+
+# 정확한 시각 ± 5분 랜덤 (여러 시스템 동시 시작 방지)
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
