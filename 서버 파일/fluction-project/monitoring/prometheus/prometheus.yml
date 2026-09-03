@@ -63,3 +63,10 @@ scrape_configs:
     file_sd_configs:
       - files: [/etc/prometheus/targets/mongodb.yml]
         refresh_interval: 30s
+
+  - job_name: fluction-moderation
+    metrics_path: /metrics
+    scrape_interval: 15s
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/moderation.yml]
+        refresh_interval: 30s

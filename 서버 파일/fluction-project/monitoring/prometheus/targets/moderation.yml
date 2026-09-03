@@ -1,0 +1,4 @@
+- targets: [172.141.0.201:8091]
+  labels:
+    role: moderation
+    server: gpu-server

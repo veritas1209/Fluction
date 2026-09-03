@@ -15,22 +15,41 @@ interface Term {
 interface Policy {
   enabled: boolean;
   blockThreshold: number;
-  openaiEnabled: boolean;
-  openaiReviewThreshold: number;
-  openaiTimeoutMs: number;
+  modelEnabled: boolean;
+  modelReviewThreshold: number;
+  modelTimeoutMs: number;
   adminBypass: boolean;
   terms: Term[];
   updatedAt?: string;
+  modelStatus?: {
+    ok: boolean;
+    model?: string;
+    device?: string;
+    cpuThreads?: number;
+    parallelRequests?: number;
+    latencyMs: number;
+    error?: string;
+  };
 }
 
 const categories: Category[] = [
   'minors', 'sexual', 'violence', 'self-harm', 'illegal', 'custom',
 ];
 
+const categoryLabels: Record<Category, string> = {
+  minors: '미성년자',
+  sexual: '성적 콘텐츠',
+  violence: '폭력',
+  'self-harm': '자해',
+  illegal: '불법 행위',
+  custom: '기타',
+};
+
 export default function ModerationPolicyPanel() {
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState('');
   const [search, setSearch] = useState('');
@@ -89,6 +108,38 @@ export default function ModerationPolicyPanel() {
     setMessage('단어를 추가했습니다. 정책 저장을 눌러 적용하세요.');
   };
 
+  const setCategoryEnabled = (category: Category, enabled: boolean) => {
+    if (!policy) return;
+    update('terms', policy.terms.map((term) => (
+      term.category === category ? { ...term, enabled } : term
+    )));
+    setMessage(`${category} 분류를 모두 ${enabled ? '활성화' : '비활성화'}했습니다. 일괄 적용을 눌러 저장하세요.`);
+  };
+
+  const setAllEnabled = (enabled: boolean) => {
+    if (!policy) return;
+    update('terms', policy.terms.map((term) => ({ ...term, enabled })));
+    setMessage(`모든 단어를 ${enabled ? '활성화' : '비활성화'}했습니다. 일괄 적용을 눌러 저장하세요.`);
+  };
+
+  const resetDefaults = async () => {
+    if (resetting || !window.confirm('사용자 정의 단어를 지우고 기본 검열 정책을 즉시 적용할까요?')) return;
+    setResetting(true);
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/moderation', { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || '기본 정책 적용 실패');
+      setPolicy(data);
+      setDirty(false);
+      setMessage('기본 정책을 적용했습니다. 모든 기본 단어가 활성 상태입니다.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '기본 정책 적용 실패');
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const save = async () => {
     if (!policy || saving) return;
     setSaving(true);
@@ -134,17 +185,33 @@ export default function ModerationPolicyPanel() {
         <div>
           <h2 style={{ fontSize: '1.15rem', marginBottom: '0.3rem' }}>동적 검열 정책</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-            로컬 가중치가 검토 점수 이상인 요청만 OpenAI Moderation으로 검토합니다.
+            항목을 편집한 뒤 우측의 일괄 적용을 누르면 실행 중인 서비스에 한 번에 반영됩니다.
+          </p>
+          <p style={{
+            color: policy.modelStatus?.ok ? 'var(--accent-green-glow)' : '#f87171',
+            fontSize: '0.76rem',
+            marginTop: '0.35rem',
+          }}>
+            MODEL · {policy.modelStatus?.ok ? 'ONLINE' : 'OFFLINE'}
+            {policy.modelStatus?.model ? ` · ${policy.modelStatus.model}` : ''}
+            {policy.modelStatus?.device ? ` · ${policy.modelStatus.device.toUpperCase()}` : ''}
+            {typeof policy.modelStatus?.latencyMs === 'number' ? ` · ${policy.modelStatus.latencyMs}ms` : ''}
           </p>
         </div>
-        <button
-          className="btn-primary"
-          onClick={save}
-          disabled={!dirty || saving}
-          style={{ padding: '0.6rem 1.1rem', opacity: !dirty ? 0.5 : 1 }}
-        >
-          {saving ? '저장 중...' : '정책 저장'}
-        </button>
+        <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+          <button className="btn-ghost" onClick={resetDefaults} disabled={resetting}
+            style={{ padding: '0.6rem 1rem' }}>
+            {resetting ? '적용 중...' : '기본 정책 적용'}
+          </button>
+          <button
+            className="btn-primary"
+            onClick={save}
+            disabled={!dirty || saving}
+            style={{ padding: '0.6rem 1.1rem', opacity: !dirty ? 0.5 : 1 }}
+          >
+            {saving ? '적용 중...' : '변경사항 일괄 적용'}
+          </button>
+        </div>
       </div>
 
       <div
@@ -163,26 +230,65 @@ export default function ModerationPolicyPanel() {
           onChange={(value) => update('blockThreshold', value)}
         />
         <NumberField
-          label="OpenAI 검토 점수"
-          value={policy.openaiReviewThreshold}
+          label="로컬 AI 검토 점수"
+          value={policy.modelReviewThreshold}
           min={0}
           max={999}
-          onChange={(value) => update('openaiReviewThreshold', value)}
+          onChange={(value) => update('modelReviewThreshold', value)}
         />
         <NumberField
-          label="OpenAI 제한시간 (ms)"
-          value={policy.openaiTimeoutMs}
+          label="로컬 AI 제한시간 (ms)"
+          value={policy.modelTimeoutMs}
           min={500}
-          max={5000}
+          max={15000}
           step={100}
-          onChange={(value) => update('openaiTimeoutMs', value)}
+          onChange={(value) => update('modelTimeoutMs', value)}
         />
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', margin: '1rem 0' }}>
         <Check label="검열 사용" checked={policy.enabled} onChange={(v) => update('enabled', v)} />
-        <Check label="OpenAI 검토 사용" checked={policy.openaiEnabled} onChange={(v) => update('openaiEnabled', v)} />
+        <Check label="Qwen3Guard 검토 사용" checked={policy.modelEnabled} onChange={(v) => update('modelEnabled', v)} />
         <Check label="관리자 우회" checked={policy.adminBypass} onChange={(v) => update('adminBypass', v)} />
+      </div>
+
+      <div style={{
+        border: '1px solid var(--border-subtle)',
+        padding: '0.75rem',
+        marginBottom: '0.9rem',
+        background: 'rgba(5, 12, 20, 0.38)',
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <span style={{ color: 'var(--text-muted)', fontSize: '0.76rem', letterSpacing: '0.08em' }}>
+            태그별 검열 스위치
+          </span>
+          <div style={{ display: 'flex', gap: '0.4rem' }}>
+            <button className="btn-ghost" onClick={() => setAllEnabled(true)}
+              style={{ padding: '0.35rem 0.65rem', fontSize: '0.72rem' }}>전체 활성화</button>
+            <button className="btn-ghost" onClick={() => setAllEnabled(false)}
+              style={{ padding: '0.35rem 0.65rem', fontSize: '0.72rem' }}>전체 비활성화</button>
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', marginTop: '0.65rem' }}>
+          {categories.map((category) => {
+            const categoryTerms = policy.terms.filter((term) => term.category === category);
+            const enabledCount = categoryTerms.filter((term) => term.enabled).length;
+            const allEnabled = categoryTerms.length > 0 && enabledCount === categoryTerms.length;
+            return (
+              <button
+                key={category}
+                className={allEnabled ? 'btn-primary' : 'btn-ghost'}
+                onClick={() => setCategoryEnabled(category, !allEnabled)}
+                disabled={categoryTerms.length === 0}
+                aria-pressed={allEnabled}
+                title={allEnabled ? `${categoryLabels[category]} 태그 전체 비활성화` : `${categoryLabels[category]} 태그 전체 활성화`}
+                style={{ padding: '0.42rem 0.7rem', fontSize: '0.72rem' }}
+              >
+                {categoryLabels[category]} · {allEnabled ? 'ON' : 'OFF'} · {enabledCount}/{categoryTerms.length}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div
@@ -210,7 +316,9 @@ export default function ModerationPolicyPanel() {
           <select className="input-glass" value={newCategory}
             onChange={(e) => setNewCategory(e.target.value as Category)}
             style={{ width: '100%', marginTop: '0.3rem' }}>
-            {categories.map((category) => <option key={category}>{category}</option>)}
+            {categories.map((category) => (
+              <option key={category} value={category}>{categoryLabels[category]}</option>
+            ))}
           </select>
         </label>
         <button className="btn-ghost" onClick={addTerm} style={{ padding: '0.6rem 1rem' }}>추가</button>
@@ -225,6 +333,18 @@ export default function ModerationPolicyPanel() {
       />
 
       <div style={{ maxHeight: '360px', overflow: 'auto', borderTop: '1px solid var(--border-subtle)' }}>
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(140px, 1fr) 85px 110px 70px 55px',
+          gap: '0.5rem',
+          padding: '0.5rem 0',
+          color: 'var(--text-muted)',
+          fontSize: '0.68rem',
+          letterSpacing: '0.08em',
+          borderBottom: '1px solid var(--border-subtle)',
+        }}>
+          <span>단어 / 문구</span><span>가중치</span><span>태그</span><span>상태</span><span>관리</span>
+        </div>
         {visibleTerms.map((item) => (
           <div key={item.id} style={{
             display: 'grid',
@@ -242,11 +362,18 @@ export default function ModerationPolicyPanel() {
             <select className="input-glass" value={item.category}
               onChange={(e) => updateTerm(item.id, { category: e.target.value as Category })}
               style={{ width: '100%' }}>
-              {categories.map((category) => <option key={category}>{category}</option>)}
+              {categories.map((category) => (
+                <option key={category} value={category}>{categoryLabels[category]}</option>
+              ))}
             </select>
             <button className="btn-ghost" onClick={() => updateTerm(item.id, { enabled: !item.enabled })}
-              style={{ padding: '0.35rem' }}>
-              {item.enabled ? '사용' : '중지'}
+              aria-pressed={item.enabled}
+              title={item.enabled ? '클릭하면 비활성화됩니다.' : '클릭하면 활성화됩니다.'}
+              style={{
+                padding: '0.35rem',
+                color: item.enabled ? 'var(--accent-green-glow)' : 'var(--text-muted)',
+              }}>
+              {item.enabled ? 'ON' : 'OFF'}
             </button>
             <button className="btn-ghost"
               onClick={() => update('terms', policy.terms.filter((term) => term.id !== item.id))}
@@ -257,6 +384,7 @@ export default function ModerationPolicyPanel() {
       <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.5rem' }}>
         전체 {policy.terms.length}개 · 표시 {visibleTerms.length}개
         {policy.updatedAt ? ` · 최근 저장 ${new Date(policy.updatedAt).toLocaleString('ko-KR')}` : ''}
+        {dirty ? ' · 저장되지 않은 변경사항 있음' : ' · 서버 적용 상태'}
       </p>
       {message && <p style={{ marginTop: '0.7rem', color: 'var(--accent-green-glow)', fontSize: '0.82rem' }}>{message}</p>}
     </section>

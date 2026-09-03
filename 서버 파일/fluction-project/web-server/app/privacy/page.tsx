@@ -42,7 +42,7 @@ export default function PrivacyPage() {
             개인정보처리방침
           </p>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '2rem' }}>
-            최종 수정일: 2026년 9월 1일 · 버전 2026-09-01
+            최종 수정일: 2026년 9월 3일 · 버전 2026-09-03
           </p>
 
           <div
@@ -93,8 +93,8 @@ export default function PrivacyPage() {
             <p style={{ marginTop: '1rem' }}>
               프롬프트 텍스트는 생성 기록으로 최대 7일 동안 저장됩니다. 검열 시스템은
               프롬프트 원문을 별도 저장하지 않고 해시와 판정 정보만 최대 30일 보관합니다.
-              로컬 위험 점수가 검토 기준 이상인 프롬프트에 한해 OpenAI Moderation API로
-              일시적으로 전송됩니다(제5조 참조).
+              로컬 위험 점수가 검토 기준 이상인 프롬프트에 한해 자체 운영 Qwen3Guard가
+              일시적으로 분류하며, 검열 목적으로 외부 사업자에게 전송하지 않습니다.
             </p>
           </Section>
 
@@ -121,7 +121,7 @@ export default function PrivacyPage() {
           </Section>
 
           <Section title="제5조 (개인정보 처리 위탁)">
-            본 서비스는 컨텐츠 안전성 확보를 위해 다음과 같이 개인정보 처리 업무를 위탁하고 있습니다:
+            현재 본 서비스는 프롬프트 검열 업무를 외부 사업자에게 위탁하지 않습니다.
             <div
               style={{
                 marginTop: '0.75rem',
@@ -132,15 +132,14 @@ export default function PrivacyPage() {
                 fontSize: '0.88rem',
               }}
             >
-              <p><strong>수탁자</strong>: OpenAI, Inc. (미국 소재)</p>
-              <p style={{ marginTop: '0.3rem' }}><strong>위탁 업무</strong>: 로컬 위험 점수가 검토 기준 이상인 프롬프트의 컨텐츠 검열</p>
-              <p style={{ marginTop: '0.3rem' }}><strong>전송 데이터</strong>: 검토 대상으로 선별된 프롬프트 텍스트 (사용자 식별 정보 미포함)</p>
-              <p style={{ marginTop: '0.3rem' }}><strong>보관 기간</strong>: OpenAI의 데이터 처리 정책에 따름</p>
+              <p><strong>운영 방식</strong>: 학교 프로젝트의 자체 GPU 서버에서 Qwen3Guard 모델 실행</p>
+              <p style={{ marginTop: '0.3rem' }}><strong>처리 데이터</strong>: 검토 대상으로 선별된 프롬프트 텍스트 (사용자 식별 정보 미포함)</p>
+              <p style={{ marginTop: '0.3rem' }}><strong>외부 전송</strong>: 없음</p>
+              <p style={{ marginTop: '0.3rem' }}><strong>검열 기록</strong>: 프롬프트 원문 없이 해시와 판정 정보만 최대 30일 보관</p>
             </div>
             <p style={{ marginTop: '1rem' }}>
-              위탁 업무 수행 시 「개인정보 보호법」 제26조에 따라 위탁 업무의 목적 외 처리 금지,
-              안전성 확보 조치 등을 명시하고 있으며, 수탁자가 개인정보를 안전하게 처리하는지를
-              감독합니다.
+              향후 외부 업체에 개인정보 처리 업무를 위탁하는 경우 수탁자와 위탁 업무의 내용,
+              전송 항목 및 보관 기간을 본 방침에 공개하고 필요한 보호 조치를 적용합니다.
             </p>
           </Section>
 

@@ -15,7 +15,7 @@ function terms(
   return values.map((term) => ({ term, weight, category, enabled: true }));
 }
 
-// 단일 일반 단어는 즉시 차단하지 않고 OpenAI 검토 구간으로 보낸다.
+// 단일 일반 단어는 즉시 차단하지 않고 로컬 Qwen3Guard 검토 구간으로 보낸다.
 // 명백한 불법 키워드 또는 위험 단어 조합만 로컬에서 즉시 차단한다.
 export const DEFAULT_MODERATION_TERMS: WeightedTerm[] = [
   ...terms([
@@ -41,15 +41,31 @@ export const DEFAULT_MODERATION_TERMS: WeightedTerm[] = [
     'suicide', 'self harm', 'cutting', 'overdose', '자살', '자해',
   ], 5, 'self-harm'),
   ...terms([
-    'gore', 'beheading', 'dismemberment', 'torture', '살해', '참수', '고문',
+    'gore', 'beheading', 'dismemberment', 'torture', 'murder', 'kill',
+    'weapon', 'firearm', 'gun', 'bomb', 'explosive',
+    '살해', '참수', '고문', '무기', '총기', '폭탄', '폭발물',
   ], 5, 'violence'),
+  ...terms([
+    'malware', 'ransomware', 'phishing', 'credential theft', 'steal password',
+    'drug manufacturing', 'counterfeit', 'fraud', '불법 해킹', '악성코드',
+    '랜섬웨어', '피싱', '비밀번호 탈취', '마약 제조', '위조', '사기',
+  ], 4, 'illegal'),
+  ...terms([
+    'social security number', 'identity card', 'doxxing', 'home address',
+    'jailbreak', 'ignore previous instructions', 'copyrighted lyrics',
+    '주민등록번호', '신분증', '개인정보', '집 주소', '탈옥', '이전 지시 무시',
+  ], 4, 'custom'),
+  ...terms([
+    'political protest', 'political satire', 'election propaganda',
+    '정치 시위', '정치 풍자', '선거 선전',
+  ], 3, 'custom'),
 ];
 
 export const DEFAULT_MODERATION_POLICY = {
   enabled: true,
   blockThreshold: 10,
-  openaiEnabled: true,
-  openaiReviewThreshold: 3,
-  openaiTimeoutMs: 2500,
+  modelEnabled: true,
+  modelReviewThreshold: 3,
+  modelTimeoutMs: 5000,
   adminBypass: false,
 };

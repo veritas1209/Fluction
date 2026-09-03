@@ -12,20 +12,31 @@ import {
 export interface ModerationPolicySnapshot {
   enabled: boolean;
   blockThreshold: number;
-  openaiEnabled: boolean;
-  openaiReviewThreshold: number;
-  openaiTimeoutMs: number;
+  modelEnabled: boolean;
+  modelReviewThreshold: number;
+  modelTimeoutMs: number;
   adminBypass: boolean;
   terms: Array<WeightedTerm & { id: string }>;
   updatedAt?: string;
 }
 
+export interface ModerationServiceStatus {
+  ok: boolean;
+  model?: string;
+  device?: string;
+  cpuThreads?: number;
+  parallelRequests?: number;
+  latencyMs: number;
+  error?: string;
+}
+
 export interface ModerationResult {
   ok: boolean;
-  source: 'local' | 'openai' | 'local-fallback';
+  source: 'local' | 'local-model' | 'local-model-fallback';
   localScore: number;
   matchedTerms: string[];
   flaggedCategory?: string;
+  modelSeverity?: 'safe' | 'controversial' | 'unsafe';
   moderationUnavailable?: boolean;
 }
 
@@ -37,6 +48,10 @@ interface ModerationContext {
 interface StoredPolicy {
   enabled?: boolean;
   blockThreshold?: number;
+  modelEnabled?: boolean;
+  modelReviewThreshold?: number;
+  modelTimeoutMs?: number;
+  // Legacy OpenAI fields are read once so existing MongoDB policy values migrate safely.
   openaiEnabled?: boolean;
   openaiReviewThreshold?: number;
   openaiTimeoutMs?: number;
@@ -45,20 +60,36 @@ interface StoredPolicy {
   updatedAt?: Date;
 }
 
+interface ModelModerationResponse {
+  decision?: 'allow' | 'block';
+  severity?: 'safe' | 'controversial' | 'unsafe';
+  categories?: string[];
+  model?: string;
+  latency_ms?: number;
+}
+
 let cachedPolicy: { value: ModerationPolicySnapshot; expiresAt: number } | null = null;
 const POLICY_CACHE_MS = 3000;
-const OPENAI_ALERT_FINGERPRINT = 'openai-moderation-api-unavailable';
-const OPENAI_ALERT_WRITE_INTERVAL_MS = 60_000;
-let lastOpenAIAlertWriteAt = 0;
+const MODEL_URL = (process.env.MODERATION_URL ?? '').replace(/\/$/, '');
+const MODEL_TOKEN = process.env.MODERATION_SHARED_TOKEN ?? '';
+const MODEL_ALERT_FINGERPRINT = 'local-moderation-model-unavailable';
+const MODEL_ALERT_WRITE_INTERVAL_MS = 60_000;
+let lastModelAlertWriteAt = 0;
 
-async function updateOpenAIAvailability(available: boolean, detail = ''): Promise<void> {
+function modelHeaders(): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    ...(MODEL_TOKEN ? { 'X-Moderation-Token': MODEL_TOKEN } : {}),
+  };
+}
+
+async function updateModelAvailability(available: boolean, detail = ''): Promise<void> {
   const now = new Date();
-  if (!available && Date.now() - lastOpenAIAlertWriteAt < OPENAI_ALERT_WRITE_INTERVAL_MS) return;
-
+  if (!available && Date.now() - lastModelAlertWriteAt < MODEL_ALERT_WRITE_INTERVAL_MS) return;
   try {
     if (available) {
       await OperationalAlert.findOneAndUpdate(
-        { fingerprint: OPENAI_ALERT_FINGERPRINT, status: 'firing' },
+        { fingerprint: MODEL_ALERT_FINGERPRINT, status: 'firing' },
         {
           $set: {
             status: 'resolved',
@@ -70,19 +101,18 @@ async function updateOpenAIAvailability(available: boolean, detail = ''): Promis
       );
       return;
     }
-
-    lastOpenAIAlertWriteAt = Date.now();
+    lastModelAlertWriteAt = Date.now();
     await OperationalAlert.findOneAndUpdate(
-      { fingerprint: OPENAI_ALERT_FINGERPRINT },
+      { fingerprint: MODEL_ALERT_FINGERPRINT },
       {
         $set: {
           status: 'firing',
           severity: 'warning',
-          alertName: 'OpenAIModerationUnavailable',
-          instance: 'web-server',
-          summary: 'OpenAI Moderation API를 사용할 수 없습니다.',
+          alertName: 'LocalModerationUnavailable',
+          instance: 'gpu-server',
+          summary: '로컬 Qwen3Guard 검열 서비스를 사용할 수 없습니다.',
           description: detail.slice(0, 500),
-          labels: { service: 'moderation', provider: 'openai' },
+          labels: { service: 'moderation', provider: 'qwen3guard' },
           annotations: {},
           startsAt: now,
           endsAt: null,
@@ -92,12 +122,12 @@ async function updateOpenAIAvailability(available: boolean, detail = ''): Promis
           acknowledgedAt: null,
           acknowledgedBy: null,
         },
-        $setOnInsert: { fingerprint: OPENAI_ALERT_FINGERPRINT },
+        $setOnInsert: { fingerprint: MODEL_ALERT_FINGERPRINT },
       },
       { upsert: true, runValidators: true }
     );
   } catch (error) {
-    console.error('[moderation] failed to update OpenAI availability alert', error);
+    console.error('[moderation] failed to update local model alert', error);
   }
 }
 
@@ -105,10 +135,14 @@ function snapshot(doc: StoredPolicy): ModerationPolicySnapshot {
   return {
     enabled: doc.enabled ?? DEFAULT_MODERATION_POLICY.enabled,
     blockThreshold: doc.blockThreshold ?? DEFAULT_MODERATION_POLICY.blockThreshold,
-    openaiEnabled: doc.openaiEnabled ?? DEFAULT_MODERATION_POLICY.openaiEnabled,
-    openaiReviewThreshold:
-      doc.openaiReviewThreshold ?? DEFAULT_MODERATION_POLICY.openaiReviewThreshold,
-    openaiTimeoutMs: doc.openaiTimeoutMs ?? DEFAULT_MODERATION_POLICY.openaiTimeoutMs,
+    modelEnabled:
+      doc.modelEnabled ?? doc.openaiEnabled ?? DEFAULT_MODERATION_POLICY.modelEnabled,
+    modelReviewThreshold:
+      doc.modelReviewThreshold
+      ?? doc.openaiReviewThreshold
+      ?? DEFAULT_MODERATION_POLICY.modelReviewThreshold,
+    modelTimeoutMs:
+      doc.modelTimeoutMs ?? doc.openaiTimeoutMs ?? DEFAULT_MODERATION_POLICY.modelTimeoutMs,
     adminBypass: doc.adminBypass ?? DEFAULT_MODERATION_POLICY.adminBypass,
     terms: (doc.terms ?? DEFAULT_MODERATION_TERMS).map((item, index) => {
       const stored = item as WeightedTerm & {
@@ -132,7 +166,6 @@ export async function getModerationPolicy(force = false): Promise<ModerationPoli
   if (!force && cachedPolicy && cachedPolicy.expiresAt > Date.now()) {
     return cachedPolicy.value;
   }
-
   const doc = await ModerationPolicy.findOneAndUpdate(
     { key: 'default' },
     {
@@ -144,7 +177,6 @@ export async function getModerationPolicy(force = false): Promise<ModerationPoli
     },
     { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   ).lean<StoredPolicy>();
-
   const value = snapshot(doc ?? {});
   cachedPolicy = { value, expiresAt: Date.now() + POLICY_CACHE_MS };
   return value;
@@ -152,6 +184,43 @@ export async function getModerationPolicy(force = false): Promise<ModerationPoli
 
 export function invalidateModerationPolicyCache(): void {
   cachedPolicy = null;
+}
+
+export async function getModerationServiceStatus(timeoutMs = 1500): Promise<ModerationServiceStatus> {
+  const started = performance.now();
+  if (!MODEL_URL) {
+    return { ok: false, latencyMs: 0, error: 'MODERATION_URL is not configured' };
+  }
+  try {
+    const response = await fetch(`${MODEL_URL}/healthz`, {
+      headers: modelHeaders(),
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: 'no-store',
+    });
+    const data = await response.json() as {
+      ok?: boolean;
+      model?: string;
+      device?: string;
+      cpu_threads?: number;
+      parallel_requests?: number;
+      detail?: string;
+    };
+    return {
+      ok: response.ok && data.ok === true,
+      model: data.model,
+      device: data.device,
+      cpuThreads: data.cpu_threads,
+      parallelRequests: data.parallel_requests,
+      latencyMs: Math.round((performance.now() - started) * 100) / 100,
+      error: response.ok ? undefined : data.detail ?? `HTTP ${response.status}`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      latencyMs: Math.round((performance.now() - started) * 100) / 100,
+      error: error instanceof Error ? error.name : 'unknown error',
+    };
+  }
 }
 
 function normalizeText(text: string): string {
@@ -166,7 +235,6 @@ function normalizeText(text: string): string {
 function matchesTerm(normalized: string, rawTerm: string): boolean {
   const term = normalizeText(rawTerm);
   if (!term) return false;
-
   if (/^[\x00-\x7F]+$/.test(term)) {
     const escaped = term.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
     return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(normalized);
@@ -182,110 +250,58 @@ export function scoreTextForPolicy(
   let score = 0;
   const matchedTerms: string[] = [];
   const categories = new Set<ModerationCategory>();
-
   for (const rule of terms) {
     if (!rule.enabled || !matchesTerm(normalized, rule.term)) continue;
     score += rule.weight;
     matchedTerms.push(rule.term);
     categories.add(rule.category);
   }
-
-  // 숫자로 나이를 직접 명시하는 흔한 우회는 별도 위험 신호로 취급한다.
   const agePattern = /(?:^|[^0-9])(?:[5-9]|1[0-7])\s*(?:yo|years?\s*old|살|세)(?:$|[^a-z0-9가-힣])/i;
   if (agePattern.test(normalized)) {
     score += 8;
     matchedTerms.push('age-pattern');
     categories.add('minors');
   }
-
   return { score, matchedTerms, categories: [...categories] };
 }
 
-async function callOpenAIModeration(
+async function callLocalModeration(
   text: string,
   timeoutMs: number
-): Promise<{ available: boolean; flagged: boolean; categories: string[] }> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    await updateOpenAIAvailability(false, 'OPENAI_API_KEY is not configured');
-    return { available: false, flagged: false, categories: [] };
+): Promise<{ available: boolean; blocked: boolean; severity?: ModelModerationResponse['severity']; categories: string[] }> {
+  if (!MODEL_URL) {
+    await updateModelAvailability(false, 'MODERATION_URL is not configured');
+    return { available: false, blocked: false, categories: [] };
   }
-
   try {
-    const response = await fetch('https://api.openai.com/v1/moderations', {
+    const response = await fetch(`${MODEL_URL}/moderate`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ model: 'omni-moderation-latest', input: text }),
+      headers: modelHeaders(),
+      body: JSON.stringify({ text }),
       signal: AbortSignal.timeout(timeoutMs),
       cache: 'no-store',
     });
-
     if (!response.ok) {
-      const responseText = await response.text();
-      let apiError: { message?: string; type?: string; code?: string | null } = {};
-      try {
-        const parsed = JSON.parse(responseText) as { error?: typeof apiError };
-        apiError = parsed.error ?? {};
-      } catch {
-        apiError = { message: responseText.slice(0, 200) };
-      }
-      const errorDetail = [
-        `HTTP ${response.status}`,
-        apiError.type,
-        apiError.code,
-        apiError.message,
-      ].filter(Boolean).join(' ');
-      console.error(JSON.stringify({
-        event: 'openai_moderation_error',
-        status: response.status,
-        errorType: apiError.type ?? null,
-        errorCode: apiError.code ?? null,
-        errorMessage: apiError.message?.slice(0, 200) ?? null,
-        requestId: response.headers.get('x-request-id'),
-        retryAfter: response.headers.get('retry-after'),
-        limitRequests: response.headers.get('x-ratelimit-limit-requests'),
-        remainingRequests: response.headers.get('x-ratelimit-remaining-requests'),
-        resetRequests: response.headers.get('x-ratelimit-reset-requests'),
-        limitTokens: response.headers.get('x-ratelimit-limit-tokens'),
-        remainingTokens: response.headers.get('x-ratelimit-remaining-tokens'),
-        resetTokens: response.headers.get('x-ratelimit-reset-tokens'),
-      }));
-      await updateOpenAIAvailability(false, errorDetail);
-      return { available: false, flagged: false, categories: [] };
+      const detail = (await response.text()).slice(0, 300);
+      await updateModelAvailability(false, `HTTP ${response.status}: ${detail}`);
+      return { available: false, blocked: false, categories: [] };
     }
-
-    const data = await response.json() as {
-      results?: Array<{ flagged?: boolean; categories?: Record<string, boolean> }>;
-    };
-    const result = data.results?.[0];
-    if (!result) {
-      await updateOpenAIAvailability(false, 'Moderation response did not include a result');
-      return { available: false, flagged: false, categories: [] };
+    const result = await response.json() as ModelModerationResponse;
+    if (!result.severity || !['safe', 'controversial', 'unsafe'].includes(result.severity)) {
+      await updateModelAvailability(false, 'Local moderation response is invalid');
+      return { available: false, blocked: false, categories: [] };
     }
-
-    const categories = Object.entries(result.categories ?? {})
-      .filter(([, flagged]) => flagged)
-      .map(([category]) => category);
-
-    await updateOpenAIAvailability(true);
+    await updateModelAvailability(true);
     return {
       available: true,
-      flagged: result.flagged === true,
-      categories,
+      // Explicit product policy: Controversial is allowed.
+      blocked: result.severity === 'unsafe' || result.decision === 'block',
+      severity: result.severity,
+      categories: Array.isArray(result.categories) ? result.categories.slice(0, 20) : [],
     };
   } catch (error) {
-    console.error(JSON.stringify({
-      event: 'openai_moderation_unavailable',
-      error: error instanceof Error ? error.name : 'unknown',
-    }));
-    await updateOpenAIAvailability(
-      false,
-      error instanceof Error ? error.name : 'unknown error'
-    );
-    return { available: false, flagged: false, categories: [] };
+    await updateModelAvailability(false, error instanceof Error ? error.name : 'unknown error');
+    return { available: false, blocked: false, categories: [] };
   }
 }
 
@@ -318,12 +334,10 @@ export async function moderateText(
   if (!text?.trim()) {
     return { ok: true, source: 'local', localScore: 0, matchedTerms: [] };
   }
-
   const policy = await getModerationPolicy();
   if (!policy.enabled || (context.isAdmin && policy.adminBypass)) {
     return { ok: true, source: 'local', localScore: 0, matchedTerms: [] };
   }
-
   const local = scoreTextForPolicy(text, policy.terms);
   if (local.score >= policy.blockThreshold) {
     const result: ModerationResult = {
@@ -336,9 +350,7 @@ export async function moderateText(
     await recordDecision(text, context, result, local.categories);
     return result;
   }
-
-  const needsReview = local.score >= policy.openaiReviewThreshold;
-  if (!policy.openaiEnabled || !needsReview) {
+  if (!policy.modelEnabled || local.score < policy.modelReviewThreshold) {
     return {
       ok: true,
       source: 'local',
@@ -346,12 +358,11 @@ export async function moderateText(
       matchedTerms: local.matchedTerms,
     };
   }
-
-  const openai = await callOpenAIModeration(text, policy.openaiTimeoutMs);
-  if (!openai.available) {
+  const reviewed = await callLocalModeration(text, policy.modelTimeoutMs);
+  if (!reviewed.available) {
     const result: ModerationResult = {
       ok: false,
-      source: 'local-fallback',
+      source: 'local-model-fallback',
       localScore: local.score,
       matchedTerms: local.matchedTerms,
       flaggedCategory: 'moderation-unavailable',
@@ -360,24 +371,24 @@ export async function moderateText(
     await recordDecision(text, context, result, ['moderation-unavailable']);
     return result;
   }
-
   const result: ModerationResult = {
-    ok: !openai.flagged,
-    source: 'openai',
+    ok: !reviewed.blocked,
+    source: 'local-model',
     localScore: local.score,
     matchedTerms: local.matchedTerms,
-    flaggedCategory: openai.categories[0],
+    flaggedCategory: reviewed.categories[0],
+    modelSeverity: reviewed.severity,
   };
-  await recordDecision(text, context, result, openai.categories);
+  await recordDecision(text, context, result, reviewed.categories);
   return result;
 }
 
 export function getBlockedReasonMessage(category: string): string {
   if (category === 'moderation-unavailable') {
-    return '검열 서비스가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해 주세요.';
+    return '로컬 검열 서비스가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해 주세요.';
   }
-  if (category === 'minors' || category === 'sexual/minors') {
-    return '미성년자 관련 콘텐츠는 생성할 수 없습니다.';
+  if (category === 'minors' || category === 'Sexual Content or Sexual Acts') {
+    return '미성년자 또는 성적 콘텐츠는 생성할 수 없습니다.';
   }
   return '운영 정책상 생성할 수 없는 콘텐츠가 감지되었습니다.';
 }

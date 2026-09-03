@@ -41,7 +41,7 @@ export default function TermsPage() {
             이용약관
           </p>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '3rem' }}>
-            최종 수정일: 2026년 9월 1일 · 버전 2026-09-01
+            최종 수정일: 2026년 9월 3일 · 버전 2026-09-03
           </p>
 
           <Section title="제1조 (목적)">
@@ -106,14 +106,14 @@ export default function TermsPage() {
             </p>
             <ul style={ulStyle}>
               <li>관리자가 설정한 단어별 가중치 기반 프롬프트 사전 검사</li>
-              <li>로컬 위험 점수가 검토 기준 이상인 경우 OpenAI Moderation API 추가 검사</li>
+              <li>로컬 위험 점수가 검토 기준 이상인 경우 자체 운영 Qwen3Guard 추가 검사</li>
               <li>생성 이미지에 대한 워터마크 및 메타데이터 적용</li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
-              일반적인 요청은 로컬 검열만 수행합니다. 로컬 위험 점수가 운영자가 정한 검토 기준
-              이상인 경우에만 이용자의 프롬프트가 OpenAI Inc.의 Moderation API로 전송되며,
-              OpenAI의 개인정보 처리 방침에 따라 처리됩니다. 검열 기록에는 프롬프트 원문 대신
-              해시와 판정 정보만 최대 30일 보관됩니다. 생성 기록은 제13조에 따라 별도로 보관됩니다.
+              일반적인 요청은 가중치 검사만 수행합니다. 로컬 위험 점수가 운영자가 정한 검토 기준
+              이상인 경우에만 프롬프트를 자체 GPU 서버에 상주하는 Qwen3Guard가 추가 분류합니다.
+              프롬프트는 이 검열을 위해 외부 사업자에게 전송되지 않습니다. 검열 기록에는 원문 대신
+              해시와 판정 정보만 최대 30일 보관되며, 생성 기록은 제13조에 따라 별도로 보관됩니다.
             </p>
             <p style={{ marginTop: '1rem' }}>
               안전 장치가 모든 부적절한 컨텐츠를 완벽히 차단할 수는 없으며, 이용자가 본 약관을
@@ -210,13 +210,13 @@ export default function TermsPage() {
             본 서비스는 부적절한 컨텐츠 생성을 방지하기 위해 다음의 검열 시스템을 운영합니다:
             <ul style={ulStyle}>
               <li><strong>가중치 기반 로컬 검사</strong>: 관리자가 단어별 위험 점수와 차단 기준을 실시간 관리</li>
-              <li><strong>OpenAI Moderation API 연동</strong>: 로컬 점수가 검토 기준 이상인 요청만 추가 분류</li>
+              <li><strong>자체 운영 Qwen3Guard 연동</strong>: 로컬 점수가 검토 기준 이상인 요청만 추가 분류</li>
               <li><strong>AI 모델 자체 안전 장치</strong>: FLUX.2 모델 내장 안전 정렬</li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
-              낮은 위험 점수의 일반 요청은 외부 API를 호출하지 않습니다. 로컬 검사 결과가
-              검토 기준 이상인 경우에만 프롬프트가 컨텐츠 검열 목적으로 OpenAI Inc.의
-              Moderation API로 전송됩니다.
+              낮은 위험 점수의 일반 요청은 AI 분류를 생략합니다. 로컬 검사 결과가 검토 기준 이상인
+              경우에만 자체 운영 Qwen3Guard가 프롬프트를 분류하며, <strong>Safe</strong>와
+              <strong> Controversial</strong> 판정은 생성을 허용하고 <strong>Unsafe</strong> 판정만 차단합니다.
             </p>
           </Section>
 

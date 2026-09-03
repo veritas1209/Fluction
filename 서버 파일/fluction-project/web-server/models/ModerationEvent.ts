@@ -6,7 +6,7 @@ const ModerationEventSchema = new Schema({
   decision: { type: String, enum: ['blocked', 'allowed'], required: true },
   source: {
     type: String,
-    enum: ['local', 'openai', 'local-fallback'],
+    enum: ['local', 'local-model', 'local-model-fallback', 'openai', 'local-fallback'],
     required: true,
   },
   localScore: { type: Number, required: true },

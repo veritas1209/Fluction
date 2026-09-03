@@ -34,7 +34,7 @@ sudo systemctl restart systemd-journald
 sudo systemctl restart nextjs-watchdog.timer
 ```
 
-`/etc/fluction/web.env`에는 실제 `OPENAI_API_KEY`, `LB_SHARED_TOKEN`, `MONITORING_WEBHOOK_TOKEN`을 입력한다. Git에 커밋하지 않는다.
+`/etc/fluction/web.env`에는 실제 `MODERATION_URL`, `MODERATION_SHARED_TOKEN`, `LB_SHARED_TOKEN`, `MONITORING_WEBHOOK_TOKEN`을 입력한다. Git에 커밋하지 않는다.
 
 ## 4. DB
 
@@ -91,12 +91,29 @@ GPU 서비스는 `tee` 파일 로그를 제거하고 journald로 단일화했다
 
 1. 프롬프트를 NFKC와 공백 기준으로 정규화한다.
 2. 활성 단어마다 한 번씩 가중치를 합산한다.
-3. 즉시 차단 점수 이상이면 OpenAI를 호출하지 않고 차단한다.
-4. OpenAI 검토 점수 이상인 경우에만 `omni-moderation-latest`를 호출한다. 점수가 낮은 일반 요청은 외부 API를 호출하지 않는다.
-5. OpenAI timeout 또는 장애 시 검토 구간 요청만 HTTP 503으로 일시 거절한다. 로컬 점수가 검토 기준 미만인 일반 요청은 계속 처리한다.
-6. 차단 기록은 원문 대신 SHA-256 해시, 점수, 매칭 규칙, 분류만 30일 동안 저장한다.
+3. 즉시 차단 점수 이상이면 AI 모델을 호출하지 않고 차단한다.
+4. 로컬 AI 검토 점수 이상인 경우에만 GPU 서버의 CPU 메모리에 상주하는 `Qwen3Guard-Gen-0.6B`를 호출한다.
+5. Qwen3Guard의 `Unsafe`만 차단하고 `Safe`와 `Controversial`은 생성한다.
+6. Qwen3Guard timeout 또는 장애 시 검토 구간 요청만 HTTP 503으로 일시 거절한다. 로컬 점수가 검토 기준 미만인 일반 요청은 계속 처리한다.
+7. 차단 기록은 원문 대신 SHA-256 해시, 점수, 매칭 규칙, 분류만 30일 동안 저장한다.
 
-관리자 페이지에서 단어, 가중치, 분류, 차단 점수, OpenAI 검토 점수와 timeout을 변경할 수 있다.
+관리자 페이지에서 단어, 가중치, 분류, 차단 점수, 로컬 AI 검토 점수와 timeout을 변경할 수 있다. 단어별·분류별·전체 활성 상태는 편집 후 `변경사항 일괄 적용`으로 저장하며, `기본 정책 적용`은 사용자 정의 항목을 지우고 모든 기본 항목을 활성화한다.
+
+### Qwen3Guard CPU 서비스 설치
+
+GPU 서버의 두 GPU는 이미지 생성에 전용으로 두고 검열 모델은 CPU와 시스템 메모리에 상주시킨다. 상세 파일과 명령은 `moderation-service/README.md`를 따른다.
+
+```bash
+sudo install -d -m 0755 /data/fluction-moderation /etc/fluction
+/usr/bin/python3 -m venv /data/fluction-moderation/venv
+/data/fluction-moderation/venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch
+/data/fluction-moderation/venv/bin/pip install -r moderation-service/requirements.txt
+sudo install -m 0644 moderation-service/systemd/fluction-moderation.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now fluction-moderation
+```
+
+10개 고정 프롬프트 검증은 `moderation-service/benchmark.py`로 수행한다. 이 스크립트는 원문을 파일에 저장하지 않고 허용/차단 일치율과 평균·중앙값·p95 응답 시간만 출력한다.
 
 ## 7. 이미지 접근 정책
 

@@ -2,7 +2,7 @@ groups:
   - name: fluction-infrastructure
     rules:
       - alert: InstanceDown
-        expr: up{job=~"prometheus|alertmanager|grafana|node|fluction-lb|nvidia-dcgm|mongodb"} == 0
+        expr: up{job=~"prometheus|alertmanager|grafana|node|fluction-lb|nvidia-dcgm|mongodb|fluction-moderation"} == 0
         for: 2m
         labels:
           severity: critical
@@ -296,6 +296,26 @@ groups:
           category: database
         annotations:
           summary: "MongoDB exporter가 데이터베이스 연결 실패를 보고했습니다."
+
+  - name: fluction-moderation
+    rules:
+      - alert: ModerationModelNotReady
+        expr: fluction_moderation_ready == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: moderation
+        annotations:
+          summary: "Qwen3Guard 검열 모델이 준비되지 않았습니다."
+
+      - alert: ModerationErrorsDetected
+        expr: increase(fluction_moderation_errors_total[5m]) > 0
+        labels:
+          severity: warning
+          category: moderation
+        annotations:
+          summary: "Qwen3Guard 검열 서비스 오류가 발생했습니다."
+          description: "최근 5분 오류 횟수={{ $value }}"
 
   - name: fluction-monitoring
     rules:

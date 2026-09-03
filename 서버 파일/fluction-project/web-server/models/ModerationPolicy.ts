@@ -19,19 +19,23 @@ const ModerationPolicySchema = new Schema({
   key: { type: String, unique: true, default: 'default', index: true },
   enabled: { type: Boolean, default: DEFAULT_MODERATION_POLICY.enabled },
   blockThreshold: { type: Number, min: 1, max: 1000, default: DEFAULT_MODERATION_POLICY.blockThreshold },
-  openaiEnabled: { type: Boolean, default: DEFAULT_MODERATION_POLICY.openaiEnabled },
-  openaiReviewThreshold: {
+  modelEnabled: { type: Boolean, default: DEFAULT_MODERATION_POLICY.modelEnabled },
+  modelReviewThreshold: {
     type: Number,
     min: 0,
     max: 1000,
-    default: DEFAULT_MODERATION_POLICY.openaiReviewThreshold,
+    default: DEFAULT_MODERATION_POLICY.modelReviewThreshold,
   },
-  openaiTimeoutMs: {
+  modelTimeoutMs: {
     type: Number,
     min: 500,
-    max: 5000,
-    default: DEFAULT_MODERATION_POLICY.openaiTimeoutMs,
+    max: 15000,
+    default: DEFAULT_MODERATION_POLICY.modelTimeoutMs,
   },
+  // Legacy fields are retained for a one-release, read-only migration window.
+  openaiEnabled: { type: Boolean, required: false },
+  openaiReviewThreshold: { type: Number, required: false },
+  openaiTimeoutMs: { type: Number, required: false },
   adminBypass: { type: Boolean, default: DEFAULT_MODERATION_POLICY.adminBypass },
   terms: { type: [WeightedTermSchema], default: () => DEFAULT_MODERATION_TERMS },
   updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },

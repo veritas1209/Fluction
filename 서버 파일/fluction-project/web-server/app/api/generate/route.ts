@@ -164,8 +164,9 @@ export async function POST(req: NextRequest) {
     }
     promptText = extractPromptFromWorkflow(workflow);
 
-    // ─── Moderation 검사 (admin 우회) ───
-    if (!isAdmin && promptText.trim()) {
+    // ─── Moderation 검사 ───
+    // 관리자 우회 여부는 동적 정책의 adminBypass가 결정한다.
+    if (promptText.trim()) {
       const mod = await moderateText(promptText, {
         userId: user.userId,
         isAdmin,
