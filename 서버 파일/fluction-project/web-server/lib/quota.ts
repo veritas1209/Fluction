@@ -1,179 +1,256 @@
-// 사용량/동시성 제한 관리 라이브러리
-//
-// - KST 자정 기준 일일 카운터
-// - 동시성 1 (admin 제외)
-// - 5분 inFlight 타임아웃 (스턱 방지)
-// - admin 무제한
-
 import User from '@/models/User';
 
-// ─── 한도 정의 ───
-export const DAILY_LIMIT = 10;
-export const INFLIGHT_TIMEOUT_MS = 5 * 60 * 1000;  // 5분
+export type UserRole = 'user' | 'pro' | 'admin';
 
-/**
- * 현재 시각 기준 "다음 KST 자정"을 UTC Date로 반환
- *
- * KST = UTC+9
- * 다음 KST 00:00 = 다음 UTC 15:00 (또는 14:00 — 서머타임 한국은 없음)
- *
- * 예: 현재 KST 14:30 (UTC 05:30) → 다음 KST 00:00 = 오늘 UTC 15:00
- * 예: 현재 KST 23:30 (UTC 14:30) → 다음 KST 00:00 = 오늘 UTC 15:00
- * 예: 현재 KST 00:30 (UTC 15:30) → 다음 KST 00:00 = 내일 UTC 15:00
- */
+export interface RolePolicy {
+  dailyLimit: number;
+  maxConcurrent: number;
+  queuePriority: number;
+}
+
+export const ROLE_POLICIES: Record<UserRole, RolePolicy> = {
+  user: { dailyLimit: 10, maxConcurrent: 1, queuePriority: 0 },
+  pro: { dailyLimit: 50, maxConcurrent: 2, queuePriority: 10 },
+  admin: { dailyLimit: -1, maxConcurrent: 4, queuePriority: 20 },
+};
+
+export const INFLIGHT_TIMEOUT_MS = 7 * 60 * 1000;
+
+export function getRolePolicy(role: string): RolePolicy {
+  return ROLE_POLICIES[role as UserRole] ?? ROLE_POLICIES.user;
+}
+
 export function getNextKstMidnight(from: Date = new Date()): Date {
-  // KST 시간으로 변환 (UTC + 9시간)
   const kstNow = new Date(from.getTime() + 9 * 60 * 60 * 1000);
-
-  // KST 기준 "내일 00:00:00" 계산
   const kstTomorrow = new Date(kstNow);
   kstTomorrow.setUTCHours(0, 0, 0, 0);
   kstTomorrow.setUTCDate(kstTomorrow.getUTCDate() + 1);
-
-  // 다시 UTC로 (KST → UTC : -9시간)
   return new Date(kstTomorrow.getTime() - 9 * 60 * 60 * 1000);
 }
 
-/**
- * 사용량 체크 결과
- */
+interface QuotaUser {
+  role?: string;
+  dailyCount?: number;
+  dailyResetAt?: Date | null;
+  inFlight?: boolean;
+  inFlightSince?: Date | null;
+  inFlightCount?: number;
+}
+
 export interface QuotaCheckResult {
   ok: boolean;
   reason?: 'DAILY_LIMIT' | 'IN_FLIGHT';
   message?: string;
   resetAt?: Date;
   dailyCount: number;
-  dailyLimit: number;          // admin은 -1 (무제한)
+  dailyLimit: number;
   isAdmin: boolean;
+  role: UserRole;
+  maxConcurrent: number;
+  inFlightCount: number;
+  queuePriority: number;
 }
 
-/**
- * 사용량 정보만 조회 (체크하지 않고)
- */
-export async function getUsageInfo(userId: string): Promise<QuotaCheckResult | null> {
-  const user = await User.findById(userId);
+function roleOf(user: QuotaUser): UserRole {
+  return user.role === 'pro' || user.role === 'admin' ? user.role : 'user';
+}
+
+async function normalizeUserState(userId: string, now: Date): Promise<QuotaUser | null> {
+  let user = await User.findById(userId)
+    .select('role dailyCount dailyResetAt inFlight inFlightSince inFlightCount')
+    .lean<QuotaUser>();
   if (!user) return null;
 
-  const isAdmin = user.role === 'admin';
-  const now = new Date();
-
-  // 일일 리셋 시점 지났으면 리셋
-  if (user.dailyResetAt && now >= user.dailyResetAt) {
-    user.dailyCount = 0;
-    user.dailyResetAt = getNextKstMidnight(now);
-    await user.save();
-  } else if (!user.dailyResetAt) {
-    user.dailyResetAt = getNextKstMidnight(now);
-    await user.save();
+  const normalizedRole = roleOf(user);
+  if (user.role !== normalizedRole) {
+    await User.updateOne({ _id: userId }, { $set: { role: normalizedRole } });
   }
 
+  // 기존 boolean inFlight 문서를 카운터 방식으로 1회 호환 변환한다.
+  if (user.inFlightCount === undefined || user.inFlightCount === null) {
+    await User.updateOne(
+      { _id: userId },
+      { $set: { inFlightCount: user.inFlight ? 1 : 0 } }
+    );
+  }
+
+  const resetAt = user.dailyResetAt ? new Date(user.dailyResetAt) : null;
+  if (!resetAt || now >= resetAt) {
+    await User.updateOne(
+      { _id: userId },
+      {
+        $set: {
+          dailyCount: 0,
+          dailyResetAt: getNextKstMidnight(now),
+        },
+      }
+    );
+  }
+
+  const staleBefore = new Date(now.getTime() - INFLIGHT_TIMEOUT_MS);
+  await User.updateOne(
+    {
+      _id: userId,
+      inFlightCount: { $gt: 0 },
+      inFlightSince: { $lte: staleBefore },
+    },
+    {
+      $set: {
+        inFlightCount: 0,
+        inFlight: false,
+        inFlightSince: null,
+      },
+    }
+  );
+
+  user = await User.findById(userId)
+    .select('role dailyCount dailyResetAt inFlight inFlightSince inFlightCount')
+    .lean<QuotaUser>();
+  return user;
+}
+
+function resultFor(user: QuotaUser, ok = true): QuotaCheckResult {
+  const role = roleOf(user);
+  const policy = getRolePolicy(role);
   return {
-    ok: true,
-    dailyCount: user.dailyCount,
-    dailyLimit: isAdmin ? -1 : DAILY_LIMIT,
-    isAdmin,
-    resetAt: user.dailyResetAt,
+    ok,
+    dailyCount: user.dailyCount ?? 0,
+    dailyLimit: policy.dailyLimit,
+    isAdmin: role === 'admin',
+    role,
+    maxConcurrent: policy.maxConcurrent,
+    inFlightCount: user.inFlightCount ?? 0,
+    queuePriority: policy.queuePriority,
+    resetAt: user.dailyResetAt ?? undefined,
   };
 }
 
-/**
- * 사용량 + 동시성 체크 후 inFlight 잡기 (atomic)
- * 통과 시 반드시 releaseSlot 또는 commitUsage 호출해야 함
- */
+export async function getUsageInfo(userId: string): Promise<QuotaCheckResult | null> {
+  const user = await normalizeUserState(userId, new Date());
+  return user ? resultFor(user) : null;
+}
+
 export async function tryAcquireSlot(userId: string): Promise<QuotaCheckResult> {
-  const user = await User.findById(userId);
-  if (!user) {
+  const now = new Date();
+  const prepared = await normalizeUserState(userId, now);
+  if (!prepared) {
     return {
-      ok: false,
+      ...resultFor({}, false),
       reason: 'IN_FLIGHT',
       message: '사용자를 찾을 수 없습니다',
-      dailyCount: 0,
-      dailyLimit: DAILY_LIMIT,
-      isAdmin: false,
     };
   }
 
-  const isAdmin = user.role === 'admin';
-  const now = new Date();
-
-  // ─── 1. 일일 리셋 확인 ───
-  if (user.dailyResetAt && now >= user.dailyResetAt) {
-    user.dailyCount = 0;
-    user.dailyResetAt = getNextKstMidnight(now);
-  } else if (!user.dailyResetAt) {
-    user.dailyResetAt = getNextKstMidnight(now);
+  const role = roleOf(prepared);
+  const policy = getRolePolicy(role);
+  const currentInFlight = { $ifNull: ['$inFlightCount', 0] };
+  const capacityConditions: Record<string, unknown>[] = [
+    { $lt: [currentInFlight, policy.maxConcurrent] },
+  ];
+  if (policy.dailyLimit >= 0) {
+    capacityConditions.push({
+      $lt: [
+        { $add: [{ $ifNull: ['$dailyCount', 0] }, currentInFlight] },
+        policy.dailyLimit,
+      ],
+    });
   }
 
-  // ─── 2. 일일 한도 체크 (admin 제외) ───
-  if (!isAdmin && user.dailyCount >= DAILY_LIMIT) {
-    await user.save();  // 리셋 시간 업데이트
+  const acquired = await User.findOneAndUpdate(
+    {
+      _id: userId,
+      role,
+      $expr: { $and: capacityConditions },
+    },
+    [
+      {
+        $set: {
+          inFlightCount: { $add: [currentInFlight, 1] },
+          inFlight: true,
+          inFlightSince: {
+            $cond: [
+              { $eq: [currentInFlight, 0] },
+              now,
+              { $ifNull: ['$inFlightSince', now] },
+            ],
+          },
+        },
+      },
+    ],
+    { returnDocument: 'after', updatePipeline: true }
+  ).lean<QuotaUser>();
+
+  if (acquired) return resultFor(acquired);
+
+  const latest = await normalizeUserState(userId, now);
+  if (!latest) {
     return {
-      ok: false,
-      reason: 'DAILY_LIMIT',
-      message: `오늘 한도(${DAILY_LIMIT}/${DAILY_LIMIT})를 모두 사용하셨습니다. 자정에 리셋됩니다.`,
-      resetAt: user.dailyResetAt,
-      dailyCount: user.dailyCount,
-      dailyLimit: DAILY_LIMIT,
-      isAdmin: false,
+      ...resultFor({}, false),
+      reason: 'IN_FLIGHT',
+      message: '사용자를 찾을 수 없습니다',
     };
   }
-
-  // ─── 3. 동시성 체크 (admin 제외) ───
-  if (!isAdmin && user.inFlight) {
-    // 5분 이상 진행 중이면 스턱으로 간주, 강제 해제
-    const stuck = user.inFlightSince &&
-      (now.getTime() - user.inFlightSince.getTime() > INFLIGHT_TIMEOUT_MS);
-
-    if (!stuck) {
-      return {
-        ok: false,
-        reason: 'IN_FLIGHT',
-        message: '이미 진행 중인 요청이 있습니다',
-        dailyCount: user.dailyCount,
-        dailyLimit: DAILY_LIMIT,
-        isAdmin: false,
-        resetAt: user.dailyResetAt,
-      };
-    }
-    // 스턱이면 통과 (아래에서 inFlight 재설정)
+  const latestPolicy = getRolePolicy(roleOf(latest));
+  const reservedUsage = (latest.dailyCount ?? 0) + (latest.inFlightCount ?? 0);
+  if (latestPolicy.dailyLimit >= 0 && reservedUsage >= latestPolicy.dailyLimit) {
+    return {
+      ...resultFor(latest, false),
+      reason: 'DAILY_LIMIT',
+      message: `오늘 한도(${latestPolicy.dailyLimit}/${latestPolicy.dailyLimit})를 모두 사용하셨습니다. 자정에 리셋됩니다.`,
+    };
   }
-
-  // ─── 4. 슬롯 획득 (inFlight = true, admin도 추적은 함) ───
-  user.inFlight = true;
-  user.inFlightSince = now;
-  await user.save();
-
   return {
-    ok: true,
-    dailyCount: user.dailyCount,
-    dailyLimit: isAdmin ? -1 : DAILY_LIMIT,
-    isAdmin,
-    resetAt: user.dailyResetAt,
+    ...resultFor(latest, false),
+    reason: 'IN_FLIGHT',
+    message: `동시에 최대 ${latestPolicy.maxConcurrent}건까지 생성할 수 있습니다.`,
   };
 }
 
-/**
- * 슬롯 해제 + 카운터 증가 (성공 시)
- */
-export async function commitUsage(userId: string): Promise<void> {
-  const user = await User.findById(userId);
-  if (!user) return;
-
-  user.inFlight = false;
-  user.inFlightSince = null;
-  user.dailyCount += 1;
-  user.totalCount += 1;
-  await user.save();
+function remainingInFlightExpression() {
+  return {
+    $max: [
+      { $subtract: [{ $ifNull: ['$inFlightCount', 0] }, 1] },
+      0,
+    ],
+  };
 }
 
-/**
- * 슬롯만 해제 (실패 시 — 카운터 증가 없음)
- */
-export async function releaseSlot(userId: string): Promise<void> {
-  const user = await User.findById(userId);
-  if (!user) return;
+export async function commitUsage(userId: string): Promise<void> {
+  const remaining = remainingInFlightExpression();
+  await User.updateOne(
+    { _id: userId },
+    [
+      {
+        $set: {
+          dailyCount: { $add: [{ $ifNull: ['$dailyCount', 0] }, 1] },
+          totalCount: { $add: [{ $ifNull: ['$totalCount', 0] }, 1] },
+          inFlightCount: remaining,
+          inFlight: { $gt: [remaining, 0] },
+          inFlightSince: {
+            $cond: [{ $gt: [remaining, 0] }, '$inFlightSince', null],
+          },
+        },
+      },
+    ],
+    { updatePipeline: true }
+  );
+}
 
-  user.inFlight = false;
-  user.inFlightSince = null;
-  await user.save();
+export async function releaseSlot(userId: string): Promise<void> {
+  const remaining = remainingInFlightExpression();
+  await User.updateOne(
+    { _id: userId },
+    [
+      {
+        $set: {
+          inFlightCount: remaining,
+          inFlight: { $gt: [remaining, 0] },
+          inFlightSince: {
+            $cond: [{ $gt: [remaining, 0] }, '$inFlightSince', null],
+          },
+        },
+      },
+    ],
+    { updatePipeline: true }
+  );
 }

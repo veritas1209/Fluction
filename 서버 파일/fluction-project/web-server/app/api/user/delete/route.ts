@@ -4,6 +4,8 @@ import bcrypt from 'bcryptjs';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
+import Generation from '@/models/Generation';
+import GeneratedImageAccess from '@/models/GeneratedImageAccess';
 
 export async function POST(req: NextRequest) {
   try {
@@ -30,7 +32,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '비밀번호가 일치하지 않습니다' }, { status: 401 });
     }
 
-    await User.findByIdAndDelete(payload.userId);
+    await Promise.all([
+      User.findByIdAndDelete(payload.userId),
+      Generation.deleteMany({ userId: payload.userId }),
+      GeneratedImageAccess.deleteMany({ userId: payload.userId }),
+    ]);
 
     // 세션 쿠키 삭제
     const response = NextResponse.json({ message: '계정이 삭제되었습니다' });

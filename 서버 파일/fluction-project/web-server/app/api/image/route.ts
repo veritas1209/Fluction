@@ -1,19 +1,20 @@
 // app/api/image/route.ts
 //
-// GPU 서버에서 이미지를 받아 워터마크 적용 후 응답
-// admin은 워터마크 우회 (raw 비교 테스트)
+// 로그인 사용자와 작업 소유자가 일치할 때만 LB에서 이미지를 받아 응답한다.
+// admin도 본인 작업만 접근할 수 있으며, 본인 이미지의 워터마크만 우회한다.
 // 모든 실패 → 404 통일 (정찰 정보 노출 방지)
 
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
+import GeneratedImageAccess from '@/models/GeneratedImageAccess';
 import { applyWatermark, buildPayload } from '@/lib/watermark';
 
-const GPU_SERVERS = [
-  'http://172.141.0.201:8188',
-  'http://172.141.0.201:8189',
-];
+const LB_URL = process.env.LB_URL || 'http://172.141.0.208:8000';
+const LB_SHARED_TOKEN = process.env.LB_SHARED_TOKEN || '';
+const NODE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const JOB_ID_PATTERN = /^[a-f0-9]{32}$/;
 
 function notFound() {
   return new NextResponse(null, { status: 404 });
@@ -34,38 +35,58 @@ export async function GET(req: NextRequest) {
   if (!user) return notFound();
 
   const { searchParams } = new URL(req.url);
-  const filename = searchParams.get('filename');
-  const subfolder = searchParams.get('subfolder') || '';
-  const type = searchParams.get('type') || 'output';
-  const gpu = searchParams.get('gpu') || '0';
-  const promptForWatermark = searchParams.get('p') || '';
-
-  if (!filename) return notFound();
-  // path traversal 방지
-  if (filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
-    return notFound();
-  }
-  const gpuIdx = parseInt(gpu);
-  if (isNaN(gpuIdx) || gpuIdx < 0 || gpuIdx >= GPU_SERVERS.length) {
-    return notFound();
-  }
+  const jobId = searchParams.get('job') || '';
+  const imageIndexRaw = searchParams.get('image') || '0';
+  if (!JOB_ID_PATTERN.test(jobId) || !/^\d{1,2}$/.test(imageIndexRaw)) return notFound();
+  const imageIndex = Number(imageIndexRaw);
+  if (imageIndex < 0 || imageIndex > 15) return notFound();
 
   // ─── admin 여부 확인 ───
   let isAdmin = false;
+  let imageLocation: {
+    filename: string;
+    subfolder: string;
+    type: string;
+    node: string;
+  } | null = null;
+  let promptForWatermark = '';
   try {
     await connectDB();
-    const userDoc = await User.findById(user.userId).lean<{ role: string }>();
+    const [userDoc, access] = await Promise.all([
+      User.findById(user.userId).lean<{ role: string }>(),
+      GeneratedImageAccess.findOne({
+        jobId,
+        userId: user.userId,
+        expiresAt: { $gt: new Date() },
+      }).lean<{
+        promptHash: string;
+        images: Array<{ filename: string; subfolder: string; type: string; node: string }>;
+      }>(),
+    ]);
     isAdmin = userDoc?.role === 'admin';
+    imageLocation = access?.images?.[imageIndex] ?? null;
+    promptForWatermark = access?.promptHash ?? '';
   } catch {
-    // DB 오류 시 일반 사용자로 취급 (안전한 쪽)
+    return notFound();
   }
+  if (!imageLocation) return notFound();
+
+  const { filename, subfolder, type, node } = imageLocation;
+  if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+    return notFound();
+  }
+  if (!NODE_ID_PATTERN.test(node)) return notFound();
+  if (subfolder.includes('..') || subfolder.includes('\\')) return notFound();
 
   // ─── GPU에서 이미지 가져오기 ───
-  const serverUrl = GPU_SERVERS[gpuIdx];
-  const imageUrl = `${serverUrl}/view?filename=${encodeURIComponent(filename)}&subfolder=${encodeURIComponent(subfolder)}&type=${encodeURIComponent(type)}`;
+  const params = new URLSearchParams({ filename, subfolder, type, node });
+  const imageUrl = `${LB_URL}/image?${params}`;
 
   try {
-    const res = await fetch(imageUrl);
+    const res = await fetch(imageUrl, {
+      headers: LB_SHARED_TOKEN ? { 'X-LB-Token': LB_SHARED_TOKEN } : {},
+      cache: 'no-store',
+    });
     if (!res.ok) return notFound();
 
     const buffer = Buffer.from(await res.arrayBuffer());
@@ -79,9 +100,8 @@ export async function GET(req: NextRequest) {
         finalBuffer = await applyWatermark(buffer, payload);
       } catch (e) {
         console.error('[image] watermark failed:', e);
-        // 워터마크 실패 시 raw 반환 (이미지는 보여야 함)
-        // 운영 정책: 실패 시 차라리 차단할까? — 일단 통과
-        finalBuffer = buffer;
+        // 일반 사용자에게 원본이 유출되지 않도록 fail-closed.
+        return notFound();
       }
     }
 

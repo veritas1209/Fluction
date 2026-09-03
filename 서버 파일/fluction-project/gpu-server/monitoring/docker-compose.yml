@@ -1,0 +1,12 @@
+services:
+  dcgm-exporter:
+    image: ${DCGM_EXPORTER_IMAGE:-nvcr.io/nvidia/k8s/dcgm-exporter:4.6.0-4.8.3-distroless}
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - SYS_ADMIN
+    gpus: all
+    environment:
+      DCGM_EXPORTER_LISTEN: "${DCGM_EXPORTER_LISTEN:-:9400}"
+    security_opt:
+      - no-new-privileges:true

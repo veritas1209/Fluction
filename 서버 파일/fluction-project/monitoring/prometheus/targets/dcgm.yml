@@ -1,0 +1,10 @@
+- targets: [172.141.0.201:9400]
+  labels:
+    role: gpu
+    server: gpu-a
+
+# GPU 서버 증설 시 아래 형식으로 항목을 추가한다.
+# - targets: [gpu-b:9400]
+#   labels:
+#     role: gpu
+#     server: gpu-b

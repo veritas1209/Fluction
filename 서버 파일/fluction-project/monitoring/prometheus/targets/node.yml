@@ -1,0 +1,24 @@
+- targets: [172.141.0.248:9100]
+  labels:
+    role: web
+    server: web-server
+
+- targets: [172.141.0.209:9100]
+  labels:
+    role: db
+    server: db-server
+
+- targets: [172.141.0.208:9100]
+  labels:
+    role: lb
+    server: load-balancer
+
+- targets: [172.141.0.201:9100]
+  labels:
+    role: gpu
+    server: gpu-a
+
+- targets: [172.141.0.210:9100]
+  labels:
+    role: monitoring
+    server: monitoring-server

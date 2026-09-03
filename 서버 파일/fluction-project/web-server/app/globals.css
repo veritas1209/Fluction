@@ -23,22 +23,27 @@
    THEME TOKENS
    ───────────────────────────────────────────── */
 :root {
-  --bg-deep:     #0a0814;
+  --bg-deep:     #080711;
   --bg-base:    #000000;     /* 순수 검정 — CosmicBackground 컴포넌트가 베이스 색 담당 */
-  --bg-elevated: #1a1535;
-  --bg-hover:    #251f45;
+  --bg-elevated: #17132f;
+  --bg-hover:    #2a2052;
 
-  --accent-violet: #8b5cf6;
-  --accent-violet-glow: #a78bfa;
-  --accent-green:  #4ade80;
-  --accent-green-glow: #86efac;
+  --accent-violet: #8f4cff;
+  --accent-violet-glow: #bc9cff;
+  --accent-green:  #00ff6a;
+  --accent-green-glow: #76ffad;
+  --accent-cyan: #16f3e5;
+  --panel-surface: rgba(12, 10, 28, 0.88);
+  --panel-surface-strong: rgba(9, 8, 22, 0.96);
+  --tech-line: rgba(0, 255, 106, 0.68);
+  --tech-grid: rgba(0, 255, 106, 0.055);
 
   --text-primary:   #f3f0ff;
   --text-secondary: #f3f0ff;   /* 본문급 */
   --text-muted:     #a8a1c5;   /* 보조 텍스트도 잘 읽힘 */
 
-  --border-subtle: rgba(139, 92, 246, 0.12);
-  --border-glow:   rgba(139, 92, 246, 0.4);
+  --border-subtle: rgba(144, 110, 230, 0.27);
+  --border-glow:   rgba(143, 76, 255, 0.62);
 
   --font-display: 'Audiowide', system-ui, sans-serif;
   --font-body:    'Gyeonggi Title', 'Audiowide', system-ui, sans-serif;
@@ -82,31 +87,53 @@ html, body {
 }
 
 .text-glow-green {
-  text-shadow: 0 0 20px rgba(134, 239, 172, 0.6),
-               0 0 40px rgba(74, 222, 128, 0.3);
+  text-shadow: 0 0 20px rgba(118, 255, 173, 0.76),
+               0 0 40px rgba(0, 255, 106, 0.42);
 }
 
 .glass-card {
-  background: linear-gradient(135deg,
-    rgba(26, 21, 53, 0.7),
-    rgba(17, 13, 36, 0.5));
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    linear-gradient(var(--tech-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--tech-grid) 1px, transparent 1px),
+    linear-gradient(145deg, rgba(24, 18, 49, 0.92), var(--panel-surface));
+  background-size: 28px 28px, 28px 28px, auto;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border-subtle);
-  border-radius: 16px;
+  border: 1px solid rgba(135, 104, 212, 0.42);
+  border-radius: 0 !important;
+  clip-path: polygon(0 12px, 12px 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%);
+  box-shadow: inset 0 1px rgba(121, 255, 178, 0.06), 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+
+.glass-card::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 12px;
+  width: 72px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent-green), transparent);
+  box-shadow: 0 0 14px rgba(0, 255, 106, 0.86);
+  pointer-events: none;
 }
 
 .input-glass {
   width: 100%;
-  background: rgba(10, 8, 20, 0.6);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  background: rgba(5, 5, 15, 0.78);
+  border: 1px solid rgba(140, 112, 217, 0.38);
+  border-radius: 0 !important;
+  clip-path: polygon(0 7px, 7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
   padding: 0.75rem 1rem;
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 0.95rem;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
   outline: none;
+  box-shadow: inset 0 0 18px rgba(81, 52, 143, 0.12);
 }
 
 .input-glass:focus {
@@ -128,16 +155,19 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--accent-violet), #6d28d9);
+  background: linear-gradient(115deg, #9a55ff, #7024e4);
   color: white;
   font-family: var(--font-body);
   font-weight: 700;
   padding: 0.75rem 1.5rem;
-  border-radius: 10px;
-  border: none;
+  border-radius: 0 !important;
+  border: 1px solid rgba(210, 190, 255, 0.45);
+  clip-path: polygon(0 9px, 9px 0, calc(100% - 13px) 0, 100% 13px, 100% 100%, 0 100%);
   cursor: pointer;
   transition: all 0.2s ease;
   text-decoration: none;
+  letter-spacing: 0.025em;
+  box-shadow: inset 0 1px rgba(255,255,255,0.18), 0 0 18px rgba(143,76,255,0.2);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -160,11 +190,13 @@ html, body {
   font-family: var(--font-body);
   font-weight: 500;
   padding: 0.5rem 1.25rem;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle);
+  border-radius: 0 !important;
+  border: 1px solid rgba(140, 112, 217, 0.4);
+  clip-path: polygon(0 7px, 7px 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
   cursor: pointer;
   transition: all 0.2s ease;
   text-decoration: none;
+  letter-spacing: 0.02em;
 }
 
 .btn-ghost:hover {
@@ -205,4 +237,154 @@ html, body {
 
 .fade-in-up {
   animation: fadeInUp 0.8s ease-out forwards;
+}
+
+/* ─────────────────────────────────────────────
+   SHARED TECHNICAL UI LANGUAGE
+   ───────────────────────────────────────────── */
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-body);
+}
+
+main h1.text-glow {
+  font-family: var(--font-display) !important;
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+  text-shadow: 0 0 13px rgba(188, 156, 255, 0.48), 0 0 28px rgba(143, 76, 255, 0.18);
+}
+
+main h2,
+main label,
+main button,
+main input,
+main textarea,
+main select {
+  font-family: var(--font-body);
+}
+
+.tech-page-header {
+  position: relative;
+  padding-left: 1rem;
+  border-left: 2px solid var(--accent-green);
+}
+
+.tech-page-header::before {
+  content: 'SYS // FLUCTION';
+  display: block;
+  margin-bottom: 0.45rem;
+  color: var(--accent-green-glow);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.63rem;
+  letter-spacing: 0.16em;
+}
+
+.tech-auth-console {
+  padding: 2rem !important;
+}
+
+.site-navbar {
+  height: 72px !important;
+  background: rgba(4, 4, 13, 0.82) !important;
+  border-bottom-color: rgba(111, 83, 179, 0.34) !important;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.18), inset 0 -1px rgba(0, 255, 106, 0.08);
+}
+
+.site-logo {
+  letter-spacing: 0.075em !important;
+  text-shadow: 0 0 14px rgba(188,156,255,0.38) !important;
+}
+
+.user-trigger {
+  border-radius: 0 !important;
+  clip-path: polygon(0 7px, 7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+  background: rgba(9, 8, 22, 0.72) !important;
+}
+
+.user-console {
+  border-color: rgba(0, 255, 106, 0.5) !important;
+}
+
+.tech-status-badge,
+.error-text,
+[role='alert'] {
+  border-radius: 0 !important;
+}
+
+.panel-desktop,
+.panel-mobile,
+.hamburger-btn,
+.option-btn,
+.dice-btn,
+.result-box,
+.prompt-card {
+  border-radius: 0 !important;
+}
+
+.panel-desktop,
+.panel-mobile {
+  clip-path: polygon(0 13px, 13px 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
+}
+
+.option-btn,
+.dice-btn,
+.hamburger-btn {
+  clip-path: polygon(0 6px, 6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+}
+
+.option-btn.active {
+  border-color: var(--accent-violet) !important;
+  box-shadow: inset 0 -2px var(--accent-violet), 0 0 14px rgba(143, 76, 255, 0.3) !important;
+}
+
+.tech-list-row {
+  position: relative;
+  border-radius: 0 !important;
+  background: rgba(5, 5, 15, 0.32);
+}
+
+.tech-list-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 26px;
+  height: 1px;
+  background: var(--tech-line);
+}
+
+.tech-table thead,
+table thead {
+  background: rgba(0, 255, 106, 0.07);
+}
+
+.tech-table tbody tr:hover,
+table tbody tr:hover {
+  background: rgba(72, 236, 176, 0.05) !important;
+}
+
+input[type='checkbox'] {
+  accent-color: var(--accent-violet);
+}
+
+code {
+  border-radius: 0 !important;
+  color: var(--accent-green-glow);
+}
+
+@media (max-width: 640px) {
+  .glass-card {
+    clip-path: polygon(0 9px, 9px 0, calc(100% - 13px) 0, 100% 13px, 100% 100%, 0 100%);
+  }
+
+  .glass-card::after {
+    left: 9px;
+  }
+
+  .tech-auth-console {
+    margin-inline: 1rem !important;
+    padding: 1.5rem !important;
+  }
 }

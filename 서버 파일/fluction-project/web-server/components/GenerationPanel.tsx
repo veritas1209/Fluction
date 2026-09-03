@@ -45,6 +45,10 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
   // 패널 본문 렌더링
   const panel = (
     <div className="panel-inner">
+      <div className="panel-status" aria-hidden="true">
+        <span>GENERATION CONTROL</span>
+        <span>ONLINE</span>
+      </div>
       {/* ─── 비율 ─── */}
       <Section title="비율 (Ratio)">
         <div className="grid-3">
@@ -185,6 +189,30 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           width: 100%;
         }
 
+        :global(.panel-status) {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.75rem;
+          margin: -0.25rem 0 1.4rem;
+          padding-bottom: 0.8rem;
+          border-bottom: 1px solid rgba(0, 255, 106, 0.52);
+          color: var(--accent-green-glow);
+          font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+          font-size: 0.62rem;
+          letter-spacing: 0.11em;
+        }
+
+        :global(.panel-status span:last-child)::before {
+          content: '';
+          display: inline-block;
+          width: 5px;
+          height: 5px;
+          margin-right: 0.4rem;
+          background: var(--accent-green);
+          box-shadow: 0 0 9px var(--accent-green);
+        }
+
         /* ────────────────────────────────
            데스크탑 — 좌측 고정 사이드바
            ──────────────────────────────── */
@@ -197,17 +225,20 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           width: 280px;
           box-sizing: border-box;
           border-radius: 16px;
-          border: 1px solid rgba(139, 92, 246, 0.25);
-          background: linear-gradient(135deg, rgba(26, 21, 53, 0.7), rgba(17, 13, 36, 0.5));
+          border: 1px solid rgba(131, 96, 220, 0.42);
+          background:
+            linear-gradient(rgba(0, 255, 106, 0.045) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(0, 255, 106, 0.045) 1px, transparent 1px),
+            linear-gradient(145deg, rgba(22, 16, 45, 0.94), rgba(8, 7, 20, 0.9));
+          background-size: 26px 26px, 26px 26px, auto;
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
           border-right: 1px solid var(--border-subtle);
           overflow-y: auto;
           z-index: 5;
           box-shadow:
-            0 0 24px rgba(139, 92, 246, 0.15),
-            0 0 60px rgba(139, 92, 246, 0.07),
-            inset 0 0 30px rgba(139, 92, 246, 0.05);
+            0 0 24px rgba(143, 76, 255, 0.2),
+            inset 0 1px rgba(0, 255, 106, 0.18);
         }
 
         @media (min-width: 1024px) {
@@ -234,7 +265,7 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           left: 0;
           bottom: 0;
           width: min(320px, 85vw);
-          background: linear-gradient(135deg, rgba(26, 21, 53, 0.95), rgba(17, 13, 36, 0.95));
+          background: linear-gradient(145deg, rgba(22, 16, 45, 0.98), rgba(8, 7, 20, 0.98));
           backdrop-filter: blur(16px);
           -webkit-backdrop-filter: blur(16px);
           border-right: 1px solid rgba(139, 92, 246, 0.25);
@@ -355,7 +386,7 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
 
         :global(.divider) {
           height: 1px;
-          background: var(--border-subtle);
+          background: linear-gradient(90deg, transparent, rgba(0, 255, 106, 0.62), transparent);
           margin: 1.25rem 0;
         }
 

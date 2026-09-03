@@ -1,14 +1,17 @@
 [Unit]
 Description=Next.js Web Server
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 User=ubuntu
 WorkingDirectory=/home/ubuntu/limbus
-ExecStart=/usr/bin/npm run start -- --port 3000
+ExecStart=/usr/bin/node /home/ubuntu/limbus/node_modules/next/dist/bin/next start --port 3000
 Restart=always
 RestartSec=3
+TimeoutStopSec=30
 Environment=NODE_ENV=production
+EnvironmentFile=-/etc/fluction/web.env
 
 # ─── 보안 강화 (검증된 안전 옵션) ───
 # 새 권한 획득 차단 (setuid 등)

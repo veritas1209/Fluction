@@ -69,6 +69,7 @@ export default function UserDropdown({ user }: Props) {
     <div ref={dropdownRef} style={{ position: 'relative' }}>
       {/* 트리거 — 사용자명 + 아바타 */}
       <button
+        className="user-trigger"
         onClick={() => setOpen(!open)}
         style={{
           display: 'flex',
@@ -114,7 +115,7 @@ export default function UserDropdown({ user }: Props) {
       {/* 드롭다운 패널 */}
       {open && (
         <div
-          className="glass-card"
+          className="glass-card user-console"
           style={{
             position: 'absolute',
             top: 'calc(100% + 0.5rem)',
@@ -175,6 +176,7 @@ export default function UserDropdown({ user }: Props) {
 
           {/* 사용량 카드 */}
           <div
+            className="tech-status-badge"
             style={{
               padding: '0.75rem 1rem',
               borderRadius: '10px',

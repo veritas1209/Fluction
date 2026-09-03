@@ -1,0 +1,328 @@
+groups:
+  - name: fluction-infrastructure
+    rules:
+      - alert: InstanceDown
+        expr: up{job=~"prometheus|alertmanager|grafana|node|fluction-lb|nvidia-dcgm|mongodb"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "{{ $labels.instance }} 모니터링 대상이 응답하지 않습니다."
+          description: "job={{ $labels.job }} 대상이 2분 이상 응답하지 않습니다."
+
+      - alert: DiskSpaceLow
+        expr: |
+          100 * node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+          / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 15
+        for: 10m
+        labels:
+          severity: warning
+          category: storage
+        annotations:
+          summary: "{{ $labels.instance }} 디스크 여유 공간이 15% 미만입니다."
+          description: 'mountpoint={{ $labels.mountpoint }} 남은 공간 비율={{ $value }}'
+
+      - alert: DiskSpaceCritical
+        expr: |
+          100 * node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+          / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 8
+        for: 5m
+        labels:
+          severity: critical
+          category: storage
+        annotations:
+          summary: "{{ $labels.instance }} 디스크 여유 공간이 8% 미만입니다."
+          description: "mountpoint={{ $labels.mountpoint }} 즉시 정리가 필요합니다."
+
+      - alert: DiskWillFillIn24Hours
+        expr: |
+          predict_linear(
+            node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}[6h],
+            24 * 60 * 60
+          ) < 0
+          and
+          100 * node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+          / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 30
+        for: 30m
+        labels:
+          severity: warning
+          category: storage
+        annotations:
+          summary: "{{ $labels.instance }} 디스크가 24시간 안에 고갈될 추세입니다."
+          description: "mountpoint={{ $labels.mountpoint }} 최근 6시간 증가 추세를 확인하세요."
+
+      - alert: FilesystemInodesLow
+        expr: |
+          100 * node_filesystem_files_free{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+          / node_filesystem_files{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 15
+        for: 15m
+        labels:
+          severity: warning
+          category: storage
+        annotations:
+          summary: "{{ $labels.instance }} inode 여유가 15% 미만입니다."
+          description: "mountpoint={{ $labels.mountpoint }} 작은 파일 과다 생성을 확인하세요."
+
+      - alert: FilesystemInodesCritical
+        expr: |
+          100 * node_filesystem_files_free{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+          / node_filesystem_files{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 8
+        for: 5m
+        labels:
+          severity: critical
+          category: storage
+        annotations:
+          summary: "{{ $labels.instance }} inode 여유가 8% 미만입니다."
+
+      - alert: MemoryAvailableLow
+        expr: 100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 15
+        for: 10m
+        labels:
+          severity: warning
+          category: memory
+        annotations:
+          summary: "{{ $labels.instance }} 사용 가능한 메모리가 15% 미만입니다."
+
+      - alert: MemoryAvailableCritical
+        expr: 100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 8
+        for: 5m
+        labels:
+          severity: critical
+          category: memory
+        annotations:
+          summary: "{{ $labels.instance }} 사용 가능한 메모리가 8% 미만입니다."
+
+      - alert: HostCPUHigh
+        expr: |
+          100 - (
+            avg by(instance, role) (
+              rate(node_cpu_seconds_total{mode="idle",role!="gpu"}[5m])
+            ) * 100
+          ) > 90
+        for: 10m
+        labels:
+          severity: warning
+          category: cpu
+        annotations:
+          summary: "{{ $labels.instance }} CPU 사용률이 90%를 초과했습니다."
+
+      - alert: HostCPUCritical
+        expr: |
+          100 - (
+            avg by(instance, role) (
+              rate(node_cpu_seconds_total{mode="idle",role!="gpu"}[5m])
+            ) * 100
+          ) > 98
+        for: 10m
+        labels:
+          severity: critical
+          category: cpu
+        annotations:
+          summary: "{{ $labels.instance }} CPU 사용률이 98%를 초과했습니다."
+          description: "GPU role은 SMT solver 때문에 이 경보에서 제외됩니다."
+
+      - alert: HostTemperatureHigh
+        expr: node_hwmon_temp_celsius > 80
+        for: 10m
+        labels:
+          severity: warning
+          category: temperature
+        annotations:
+          summary: "{{ $labels.instance }} 시스템 온도가 높습니다."
+          description: "sensor={{ $labels.sensor }} temperature={{ $value }}°C"
+
+      - alert: HostTemperatureCritical
+        expr: node_hwmon_temp_celsius > 90
+        for: 2m
+        labels:
+          severity: critical
+          category: temperature
+        annotations:
+          summary: "{{ $labels.instance }} 시스템 온도가 위험 수준입니다."
+          description: "sensor={{ $labels.sensor }} temperature={{ $value }}°C"
+
+  - name: fluction-backup
+    rules:
+      - alert: MongoDBBackupMetricMissing
+        expr: absent(fluction_mongodb_backup_last_success_timestamp_seconds)
+        for: 30m
+        labels:
+          severity: warning
+          category: backup
+        annotations:
+          summary: "MongoDB 백업 성공 메트릭이 없습니다."
+          description: "node_exporter textfile collector와 백업 스크립트를 확인하세요."
+
+      - alert: MongoDBBackupStale
+        expr: time() - fluction_mongodb_backup_last_success_timestamp_seconds > 108000
+        for: 10m
+        labels:
+          severity: critical
+          category: backup
+        annotations:
+          summary: "MongoDB 백업이 30시간 이상 성공하지 않았습니다."
+
+      - alert: MongoDBBackupRetentionMismatch
+        expr: fluction_mongodb_backup_files != 7
+        for: 30m
+        labels:
+          severity: warning
+          category: backup
+        annotations:
+          summary: "MongoDB 백업 보관 개수가 7개가 아닙니다."
+          description: "현재 보관 개수={{ $value }}"
+
+  - name: fluction-gpu
+    rules:
+      - alert: GPUTemperatureHigh
+        expr: DCGM_FI_DEV_GPU_TEMP > 82
+        for: 5m
+        labels:
+          severity: warning
+          category: gpu
+        annotations:
+          summary: "{{ $labels.instance }} GPU 온도가 82°C를 초과했습니다."
+          description: "gpu={{ $labels.gpu }} temperature={{ $value }}°C"
+
+      - alert: GPUTemperatureCritical
+        expr: DCGM_FI_DEV_GPU_TEMP > 88
+        for: 2m
+        labels:
+          severity: critical
+          category: gpu
+        annotations:
+          summary: "{{ $labels.instance }} GPU 온도가 88°C를 초과했습니다."
+          description: "gpu={{ $labels.gpu }} temperature={{ $value }}°C"
+
+      - alert: GPUXIDError
+        expr: increase(DCGM_FI_DEV_XID_ERRORS[5m]) > 0
+        labels:
+          severity: critical
+          category: gpu
+        annotations:
+          summary: "{{ $labels.instance }} NVIDIA XID 오류가 감지되었습니다."
+          description: "gpu={{ $labels.gpu }} xid={{ $value }}"
+
+      - alert: GPUFramebufferNearlyFull
+        expr: |
+          100 * DCGM_FI_DEV_FB_USED
+          / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE) > 98
+        for: 30m
+        labels:
+          severity: warning
+          category: gpu
+        annotations:
+          summary: "{{ $labels.instance }} GPU VRAM 사용률이 98%를 30분 이상 유지합니다."
+          description: "gpu={{ $labels.gpu }} 장기 작업 또는 메모리 미반환을 확인하세요."
+
+      - alert: GPUSchedulerNodeUnhealthy
+        expr: fluction_lb_gpu_healthy{enabled="true"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: gpu
+        annotations:
+          summary: "LB가 GPU 슬롯 {{ $labels.node }}을 비정상으로 판단했습니다."
+
+      - alert: GenerationQueueGrowing
+        expr: fluction_lb_queue_length > 10
+        for: 5m
+        labels:
+          severity: warning
+          category: scheduler
+        annotations:
+          summary: "이미지 생성 대기열이 10건을 초과했습니다."
+          description: "현재 대기 요청={{ $value }}"
+
+      - alert: GenerationQueueCritical
+        expr: fluction_lb_queue_length > 50
+        for: 2m
+        labels:
+          severity: critical
+          category: scheduler
+        annotations:
+          summary: "이미지 생성 대기열이 50건을 초과했습니다."
+          description: "GPU 장애 또는 즉시 증설 필요 여부를 확인하세요."
+
+      - alert: GenerationOldestJobWaiting
+        expr: fluction_lb_oldest_queued_age_seconds > 120
+        for: 2m
+        labels:
+          severity: warning
+          category: scheduler
+        annotations:
+          summary: "가장 오래된 이미지 작업이 2분 넘게 대기 중입니다."
+          description: "oldest_wait={{ $value }} seconds"
+
+      - alert: GenerationOldestJobCritical
+        expr: fluction_lb_oldest_queued_age_seconds > 600
+        for: 1m
+        labels:
+          severity: critical
+          category: scheduler
+        annotations:
+          summary: "가장 오래된 이미지 작업이 10분 넘게 대기 중입니다."
+
+      - alert: FluctionLbBrokerLarge
+        expr: fluction_lb_broker_bytes > 536870912
+        for: 15m
+        labels:
+          severity: warning
+          component: lb
+          category: storage
+        annotations:
+          summary: "LB 자체 브로커가 512MiB를 초과했습니다."
+          description: "SQLite DB와 WAL 합계={{ $value | humanize1024 }}B. 보존 기간과 prune 동작을 확인하세요."
+
+      - alert: FluctionLbBrokerCritical
+        expr: fluction_lb_broker_bytes > 1073741824
+        for: 10m
+        labels:
+          severity: critical
+          component: lb
+          category: storage
+        annotations:
+          summary: "LB 자체 브로커가 1GiB를 초과했습니다."
+          description: "prune 실패, 비정상 요청 증가 또는 보존 정책 오류를 즉시 확인하세요."
+
+  - name: fluction-database
+    rules:
+      - alert: MongoDBUnavailable
+        expr: mongodb_up == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: database
+        annotations:
+          summary: "MongoDB exporter가 데이터베이스 연결 실패를 보고했습니다."
+
+  - name: fluction-monitoring
+    rules:
+      - alert: PrometheusConfigReloadFailed
+        expr: prometheus_config_last_reload_successful == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: monitoring
+        annotations:
+          summary: "Prometheus 설정 reload가 실패했습니다."
+
+      - alert: PrometheusStorageNearRetentionLimit
+        expr: prometheus_tsdb_storage_blocks_bytes > 19327352832
+        for: 30m
+        labels:
+          severity: warning
+          category: monitoring
+        annotations:
+          summary: "Prometheus TSDB 블록이 18GiB를 초과했습니다."
+          description: "20GB retention size에 가까우므로 증가율과 오래된 블록 정리를 확인하세요."
+
+      - alert: AlertmanagerNotificationFailures
+        expr: increase(alertmanager_notifications_failed_total[10m]) > 0
+        labels:
+          severity: critical
+          category: monitoring
+        annotations:
+          summary: "Alertmanager의 Admin webhook 전달이 실패했습니다."
+          description: "최근 10분 실패 횟수={{ $value }}. Web endpoint와 token을 확인하세요."

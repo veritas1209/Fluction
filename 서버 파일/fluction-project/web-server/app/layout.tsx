@@ -21,6 +21,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ko">
+      <head>
+        <link
+          rel="preload"
+          href="/assets/fluction-sphere-points-v1.bin"
+          as="fetch"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className={audiowide.variable}>
         {children}
       </body>

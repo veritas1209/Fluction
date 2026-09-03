@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {
+      "id": "gpu-a-0",
+      "url": "http://172.141.0.201:8188",
+      "enabled": true,
+      "max_concurrency": 1,
+      "labels": {
+        "server": "gpu-a",
+        "gpu": "0",
+        "model": "flux2"
+      }
+    },
+    {
+      "id": "gpu-a-1",
+      "url": "http://172.141.0.201:8189",
+      "enabled": true,
+      "max_concurrency": 1,
+      "labels": {
+        "server": "gpu-a",
+        "gpu": "1",
+        "model": "flux2"
+      }
+    }
+  ]
+}

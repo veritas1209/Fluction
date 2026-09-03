@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
+import { getRolePolicy } from '@/lib/quota';
 import User from '@/models/User';
 
 const DEFAULT_LIMIT = 20;
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
         .sort({ createdAt: -1 })  // 가입일 최신순
         .skip((page - 1) * limit)
         .limit(limit)
-        .select('username email role dailyCount totalCount inFlight inFlightSince createdAt')
+        .select('username email role dailyCount dailyResetAt totalCount inFlight inFlightCount inFlightSince createdAt')
         .lean(),
     ]);
 
@@ -79,6 +80,7 @@ export async function GET(req: NextRequest) {
           email: u.email ?? null,
           role: u.role,
           dailyCount: effectiveDailyCount,    // ← 보정된 값
+          dailyLimit: getRolePolicy(u.role).dailyLimit,
           totalCount: u.totalCount ?? 0,
           inFlight: u.inFlight ?? false,
           createdAt: u.createdAt,

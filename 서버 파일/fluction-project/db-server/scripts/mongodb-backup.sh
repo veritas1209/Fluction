@@ -13,9 +13,12 @@ set -e
 # ─── 설정 ───
 BACKUP_DIR="/var/backups/mongodb"
 DB_NAME="userdb"
-MONGODB_URI="mongodb://webuser:openstack@localhost:27017/userdb"
 KEY_FILE="/etc/mongodb-backup.key"
-RETENTION_DAYS=7
+RETENTION_COUNT=7
+METRICS_DIR="${NODE_EXPORTER_TEXTFILE_DIR:-/var/lib/node_exporter/textfile_collector}"
+
+# 서비스의 root 전용 EnvironmentFile에서 주입한다. 접속 정보는 소스에 기록하지 않는다.
+: "${MONGODB_URI:?MONGODB_URI must be set in /etc/fluction/mongodb-backup.env}"
 
 # ─── 키 확인 ───
 if [ ! -f "$KEY_FILE" ]; then
@@ -87,10 +90,42 @@ chmod 600 "$BACKUP_FILE"
 SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
 echo "[backup] Success: ${SIZE}"
 
-# ─── 오래된 백업 정리 ───
-DELETED=$(find "$BACKUP_DIR" -name "${DB_NAME}_*.gz.gpg" -mtime +${RETENTION_DAYS} -print -delete | wc -l)
+# ─── 최신 백업을 정확히 7개만 보관 ───
+DELETED=0
+INDEX=0
+while IFS= read -r -d '' EXISTING_BACKUP; do
+    INDEX=$((INDEX + 1))
+    if [ "$INDEX" -gt "$RETENTION_COUNT" ]; then
+        rm -f -- "$EXISTING_BACKUP"
+        DELETED=$((DELETED + 1))
+    fi
+done < <(
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB_NAME}_*.gz.gpg" -printf '%T@ %p\0' |
+        sort -z -nr |
+        cut -z -d ' ' -f 2-
+)
 if [ "$DELETED" -gt 0 ]; then
-    echo "[backup] Deleted $DELETED old backup(s) (>${RETENTION_DAYS} days)"
+    echo "[backup] Deleted $DELETED old backup(s); keeping latest ${RETENTION_COUNT}"
+fi
+
+# ─── node_exporter textfile collector 메트릭 ───
+if [ -d "$METRICS_DIR" ] && [ -w "$METRICS_DIR" ]; then
+    METRICS_TEMP="$(mktemp "${METRICS_DIR}/mongodb_backup.prom.XXXXXX")"
+    BACKUP_BYTES=$(stat -c '%s' "$BACKUP_FILE")
+    BACKUP_COUNT=$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB_NAME}_*.gz.gpg" | wc -l)
+    {
+        echo '# HELP fluction_mongodb_backup_last_success_timestamp_seconds Last successful MongoDB backup Unix timestamp.'
+        echo '# TYPE fluction_mongodb_backup_last_success_timestamp_seconds gauge'
+        echo "fluction_mongodb_backup_last_success_timestamp_seconds $(date +%s)"
+        echo '# HELP fluction_mongodb_backup_last_size_bytes Size of the latest encrypted MongoDB backup.'
+        echo '# TYPE fluction_mongodb_backup_last_size_bytes gauge'
+        echo "fluction_mongodb_backup_last_size_bytes ${BACKUP_BYTES}"
+        echo '# HELP fluction_mongodb_backup_files Number of retained encrypted MongoDB backups.'
+        echo '# TYPE fluction_mongodb_backup_files gauge'
+        echo "fluction_mongodb_backup_files ${BACKUP_COUNT}"
+    } > "$METRICS_TEMP"
+    chmod 644 "$METRICS_TEMP"
+    mv -f "$METRICS_TEMP" "${METRICS_DIR}/mongodb_backup.prom"
 fi
 
 # ─── 현재 백업 ───

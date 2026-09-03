@@ -1,0 +1,4 @@
+- targets: [172.141.0.209:9216]
+  labels:
+    role: db
+    server: db-server

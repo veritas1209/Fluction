@@ -58,6 +58,7 @@ export default function MyPage() {
       <Navbar variant="authenticated" />
 
       <main
+        className="mypage-main"
         style={{
           position: 'relative',
           zIndex: 1,
@@ -68,7 +69,9 @@ export default function MyPage() {
           paddingRight: '1.5rem',
         }}
       >
-        <div style={{ maxWidth: '720px', margin: '0 auto' }}>
+        <div className="mypage-shell" style={{ maxWidth: '820px', margin: '0 auto' }}>
+          <div className="mypage-page-header">
+            <span className="mypage-eyebrow">ACCOUNT CONTROL // AUTHENTICATED</span>
           <h1
             style={{
               fontFamily: 'var(--font-audiowide), Audiowide, sans-serif',
@@ -82,12 +85,150 @@ export default function MyPage() {
           <p style={{ color: 'var(--text-secondary)', marginBottom: '2.5rem' }}>
             계정 정보를 관리하세요.
           </p>
+          </div>
 
           <ProfileSection user={user} onUpdate={(email) => setUser({ ...user, email })} />
           <PasswordSection />
           <DeleteSection username={user.username} />
         </div>
       </main>
+
+      <style jsx global>{`
+        .mypage-main { font-family: var(--font-body); }
+        .mypage-page-header {
+          position: relative;
+          margin-bottom: 2rem;
+          padding-left: 1rem;
+          border-left: 2px solid rgba(84,255,151,.88);
+        }
+        .mypage-eyebrow {
+          display: block;
+          margin-bottom: .65rem;
+          color: rgba(118,255,173,.94);
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          font-size: .67rem;
+          letter-spacing: .13em;
+        }
+        .mypage-panel {
+          position: relative;
+          border: 1px solid rgba(193,201,218,.22);
+          border-radius: 0;
+          background:
+            linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px) 0 0 / 42px 42px,
+            rgba(6,9,16,.8);
+          clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+          box-shadow: 0 24px 70px rgba(0,0,0,.35), inset 0 0 42px rgba(0,255,106,.03);
+        }
+        .mypage-panel::before {
+          content: '';
+          position: absolute;
+          top: 9px;
+          left: 9px;
+          width: 28px;
+          height: 28px;
+          border-top: 1px solid rgba(84,255,151,.74);
+          border-left: 1px solid rgba(84,255,151,.74);
+          pointer-events: none;
+        }
+        .mypage-panel::after {
+          content: '';
+          position: absolute;
+          top: 0;
+          right: 48px;
+          width: 90px;
+          height: 3px;
+          background: rgba(50,255,131,.9);
+          pointer-events: none;
+        }
+        .mypage-panel-danger {
+          border-color: rgba(248,113,113,.32);
+        }
+        .mypage-panel-danger::before {
+          border-color: rgba(248,113,113,.6);
+        }
+        .mypage-panel-danger::after {
+          background: rgba(248,113,113,.74);
+        }
+        .mypage-panel h2,
+        .mypage-panel label,
+        .mypage-panel input,
+        .mypage-panel button,
+        .mypage-panel p,
+        .mypage-readout {
+          font-family: var(--font-body);
+        }
+        .mypage-panel h2 {
+          padding-bottom: 1rem;
+          border-bottom: 1px solid rgba(193,201,218,.14);
+          letter-spacing: .015em;
+        }
+        .mypage-panel .input-glass,
+        .mypage-readout {
+          border-radius: 0 !important;
+          border-color: rgba(193,201,218,.2) !important;
+          background: rgba(2,5,11,.72) !important;
+          clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px);
+        }
+        .mypage-panel .input-glass:focus {
+          border-color: rgba(167,139,250,.78) !important;
+          box-shadow: inset 3px 0 0 var(--accent-violet), 0 0 18px rgba(139,92,246,.13);
+        }
+        .mypage-action-button,
+        .mypage-ghost-button,
+        .mypage-danger-button {
+          min-height: 46px;
+          padding: .7rem 1.35rem;
+          border-radius: 0;
+          clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+          font-family: var(--font-body);
+          font-weight: 700;
+          cursor: pointer;
+          transition: filter 160ms ease, transform 160ms ease, opacity 160ms ease;
+        }
+        .mypage-action-button {
+          border: 1px solid rgba(190,166,255,.8);
+          background: #7540e8;
+          color: white;
+        }
+        .mypage-ghost-button {
+          border: 1px solid rgba(193,201,218,.24);
+          background: rgba(3,6,12,.72);
+          color: rgba(243,240,255,.9);
+        }
+        .mypage-danger-button {
+          border: 1px solid rgba(248,113,113,.62);
+          background: rgba(127,29,29,.34);
+          color: #fecaca;
+        }
+        .mypage-action-button:hover:not(:disabled),
+        .mypage-ghost-button:hover:not(:disabled),
+        .mypage-danger-button:hover:not(:disabled) {
+          transform: translateY(-1px);
+          filter: brightness(1.14);
+        }
+        .mypage-action-button:disabled,
+        .mypage-ghost-button:disabled,
+        .mypage-danger-button:disabled {
+          cursor: not-allowed;
+          opacity: .45;
+        }
+        .mypage-action-button:focus-visible,
+        .mypage-ghost-button:focus-visible,
+        .mypage-danger-button:focus-visible {
+          outline: 2px solid var(--accent-violet-glow);
+          outline-offset: 3px;
+        }
+        @media (max-width: 560px) {
+          .mypage-main { padding-left: 1rem !important; padding-right: 1rem !important; }
+          .mypage-panel { padding: 1.45rem !important; }
+          .mypage-shell h1 { font-size: 2rem !important; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .mypage-action-button,
+          .mypage-ghost-button,
+          .mypage-danger-button { transition: none; }
+        }
+      `}</style>
     </>
   );
 }
@@ -126,7 +267,7 @@ function ProfileSection({ user, onUpdate }: { user: UserInfo; onUpdate: (email: 
   const formattedDate = user.createdAt ? new Date(user.createdAt).toLocaleDateString('ko-KR') : '-';
 
   return (
-    <section className="glass-card" style={sectionStyle}>
+    <section className="mypage-panel" style={sectionStyle}>
       <h2 style={sectionTitleStyle}>프로필</h2>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -156,7 +297,7 @@ function ProfileSection({ user, onUpdate }: { user: UserInfo; onUpdate: (email: 
         )}
 
         <button
-          className="btn-primary"
+          className="mypage-action-button"
           onClick={handleSave}
           disabled={saving || email === (user.email || '')}
           style={{ alignSelf: 'flex-start', padding: '0.7rem 1.5rem' }}
@@ -204,7 +345,7 @@ function PasswordSection() {
   };
 
   return (
-    <section className="glass-card" style={sectionStyle}>
+    <section className="mypage-panel" style={sectionStyle}>
       <h2 style={sectionTitleStyle}>비밀번호 변경</h2>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -250,7 +391,7 @@ function PasswordSection() {
         )}
 
         <button
-          className="btn-primary"
+          className="mypage-action-button"
           onClick={handleSave}
           disabled={saving || !currentPassword || !newPassword || newPassword !== newPasswordConfirm}
           style={{ alignSelf: 'flex-start', padding: '0.7rem 1.5rem' }}
@@ -306,7 +447,7 @@ function DeleteSection({ username }: { username: string }) {
 
   return (
     <section
-      className="glass-card"
+      className="mypage-panel mypage-panel-danger"
       style={{
         ...sectionStyle,
         borderColor: 'rgba(248, 113, 113, 0.3)',
@@ -323,17 +464,8 @@ function DeleteSection({ username }: { username: string }) {
           onClick={() => setShowConfirm(true)}
           style={{
             padding: '0.7rem 1.5rem',
-            borderRadius: '10px',
-            background: 'transparent',
-            color: '#fca5a5',
-            border: '1px solid rgba(248, 113, 113, 0.4)',
-            cursor: 'pointer',
-            fontFamily: 'var(--font-body)',
-            fontWeight: 500,
-            transition: 'all 0.2s',
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(248, 113, 113, 0.1)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+          className="mypage-danger-button"
         >
           계정 삭제
         </button>
@@ -363,23 +495,13 @@ function DeleteSection({ username }: { username: string }) {
             <button
               onClick={handleDelete}
               disabled={deleting}
-              style={{
-                padding: '0.7rem 1.5rem',
-                borderRadius: '10px',
-                background: '#dc2626',
-                color: 'white',
-                border: 'none',
-                cursor: 'pointer',
-                fontFamily: 'var(--font-body)',
-                fontWeight: 700,
-                opacity: deleting ? 0.5 : 1,
-              }}
+              className="mypage-danger-button"
             >
               {deleting ? '삭제 중...' : '영구 삭제'}
             </button>
             <button
               onClick={() => { setShowConfirm(false); setPassword(''); setError(''); }}
-              className="btn-ghost"
+              className="mypage-ghost-button"
               disabled={deleting}
             >
               취소
@@ -401,12 +523,14 @@ function Field({ label, value, readOnly }: { label: string; value: string; readO
       <div
         style={{
           padding: '0.75rem 1rem',
-          borderRadius: '10px',
+          borderRadius: 0,
           background: readOnly ? 'rgba(10, 8, 20, 0.4)' : 'rgba(10, 8, 20, 0.6)',
           border: '1px solid var(--border-subtle)',
           fontSize: '0.95rem',
           color: readOnly ? 'var(--text-secondary)' : 'var(--text-primary)',
+          fontFamily: 'var(--font-body)',
         }}
+        className="mypage-readout"
       >
         {value}
       </div>
@@ -420,7 +544,8 @@ const sectionStyle: React.CSSProperties = {
 };
 
 const sectionTitleStyle: React.CSSProperties = {
-  fontFamily: 'var(--font-audiowide), Audiowide, sans-serif',
+  fontFamily: 'var(--font-body)',
+  fontWeight: 700,
   fontSize: '1.25rem',
   marginBottom: '1.25rem',
   color: 'var(--text-primary)',

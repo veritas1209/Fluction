@@ -1,0 +1,12 @@
+/data/logs/comfyui*.log {
+    daily
+    maxsize 50M
+    rotate 7
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    su user user
+    create 0640 user user
+}

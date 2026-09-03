@@ -1,18 +1,8 @@
 'use client';
 
-import type * as THREE from 'three';
+import * as THREE from 'three';
+import { GPUComputationRenderer } from 'three/addons/misc/GPUComputationRenderer.js';
 import { useEffect, useRef } from 'react';
-
-/**
- * Three.js 구체 컴포넌트
- *
- * props:
- *   - scrollSync: 스크롤 시 함께 움직이고 출렁임 (메인 페이지용)
- *                 false면 화면에 fixed (로그인/회원가입)
- *                 true면 viewport fixed지만 스크롤 velocity가 출렁임에 반영됨
- *   - position: 화면 어디에 구체를 배치할지 ('center' | 'right')
- *   - className: 추가 클래스
- */
 
 interface Props {
   scrollSync?: boolean;
@@ -20,338 +10,454 @@ interface Props {
   className?: string;
 }
 
+type QualityTier = 'low' | 'base' | 'high';
+
+const SPHERE_ASSET_URL = '/assets/fluction-sphere-points-v1.bin';
+const TEXTURE_WIDTH = 256;
+const TEXTURE_HEIGHT = 128;
+const QUALITY: Record<QualityTier, { count: number; dpr: number }> = {
+  low: { count: 14_000, dpr: 1 },
+  base: { count: 20_000, dpr: 1.25 },
+  high: { count: 30_000, dpr: 1.5 },
+};
+
+let positionCache: Float32Array | null = null;
+let positionPromise: Promise<Float32Array> | null = null;
+
+function buildFallbackPositions(count: number): Float32Array {
+  const radius = 250;
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const positions = new Float32Array(count * 3);
+
+  for (let index = 0; index < count; index++) {
+    const normalized = (index + 0.5) / count;
+    const y = 1 - normalized * 2;
+    const ringRadius = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = index * goldenAngle;
+    const x = Math.cos(theta) * ringRadius;
+    const z = Math.sin(theta) * ringRadius;
+    const landNoise = Math.sin(x * 8.7 + z * 3.1) * Math.cos(y * 7.3 - x * 2.4);
+    const flare = index % 10 < 3 && landNoise > 0.12 ? 1.06 + (index % 6) * 0.018 : 1;
+    const altitude = (0.985 + ((index * 16807) % 997) / 997 * 0.07) * flare;
+    const offset = index * 3;
+    positions[offset] = x * radius * altitude;
+    positions[offset + 1] = y * radius * altitude;
+    positions[offset + 2] = z * radius * altitude;
+  }
+
+  return positions;
+}
+
+async function loadSpherePositions(): Promise<Float32Array> {
+  if (positionCache) return positionCache;
+  if (positionPromise) return positionPromise;
+
+  positionPromise = fetch(SPHERE_ASSET_URL, { cache: 'force-cache' })
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`sphere asset HTTP ${response.status}`);
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength % 12 !== 0) throw new Error('invalid sphere asset length');
+      const pointCount = buffer.byteLength / 12;
+      if (pointCount < QUALITY.low.count) throw new Error('sphere asset has too few points');
+      const availableCount = Math.min(pointCount, QUALITY.high.count);
+      positionCache = new Float32Array(buffer.slice(0, availableCount * 12));
+      return positionCache;
+    })
+    .catch((error) => {
+      console.warn('[FluctionSphere] using lightweight fallback geometry', error);
+      positionCache = buildFallbackPositions(QUALITY.base.count);
+      return positionCache;
+    });
+
+  return positionPromise;
+}
+
+const velocityShader = /* glsl */ `
+  uniform sampler2D originalPosition;
+  uniform vec2 sphereVelocity;
+
+  void main() {
+    vec2 uv = gl_FragCoord.xy / resolution.xy;
+    vec3 current = texture2D(texturePosition, uv).xyz;
+    vec3 original = texture2D(originalPosition, uv).xyz;
+    vec3 velocity = texture2D(textureVelocity, uv).xyz;
+
+    velocity.xy += sphereVelocity * 0.034;
+    velocity += (original - current) * 0.02;
+    velocity *= 0.97;
+
+    gl_FragColor = vec4(velocity, 1.0);
+  }
+`;
+
+const positionShader = /* glsl */ `
+  uniform sampler2D originalPosition;
+  uniform vec2 sphereVelocity;
+
+  void main() {
+    vec2 uv = gl_FragCoord.xy / resolution.xy;
+    vec3 current = texture2D(texturePosition, uv).xyz;
+    vec3 original = texture2D(originalPosition, uv).xyz;
+    vec3 velocity = texture2D(textureVelocity, uv).xyz;
+
+    velocity.xy += sphereVelocity * 0.034;
+    velocity += (original - current) * 0.02;
+    velocity *= 0.97;
+
+    float currentRadius = length(current);
+    float originalRadius = length(original);
+    float velocityMagnitude = length(sphereVelocity);
+    float radialPush = min(velocityMagnitude * 0.5 + 3.0, 10.0);
+
+    if (currentRadius > 0.01) {
+      vec3 normalDirection = current / currentRadius;
+      float push = -dot(normalDirection.xy, sphereVelocity)
+        / max(velocityMagnitude, 0.1);
+      float radiusDifference = (originalRadius + push * radialPush) - currentRadius;
+      current += velocity + normalDirection * radiusDifference * 0.12;
+    }
+
+    gl_FragColor = vec4(current, 1.0);
+  }
+`;
+
+const renderVertexShader = /* glsl */ `
+  uniform sampler2D positionTexture;
+  uniform float pixelRatio;
+  uniform float pointSize;
+  attribute vec2 reference;
+
+  void main() {
+    vec3 particlePosition = texture2D(positionTexture, reference).xyz;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(particlePosition, 1.0);
+    gl_PointSize = pointSize * pixelRatio;
+  }
+`;
+
+const renderFragmentShader = /* glsl */ `
+  uniform vec3 sphereColor;
+  uniform float opacity;
+
+  void main() {
+    gl_FragColor = vec4(sphereColor, opacity);
+  }
+`;
+
 export default function FluctionSphere({
   scrollSync = false,
   position = 'center',
   className = '',
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!containerRef.current) return;
-
     let cancelled = false;
+    let cleanup: (() => void) | null = null;
 
-    (async () => {
-      const THREE = await import('three');
+    const initialize = async () => {
+      const container = containerRef.current;
+      if (!container) return;
+
+      const positions = await loadSpherePositions();
       if (cancelled || !containerRef.current) return;
 
-      const container = containerRef.current;
-      const pixR = window.devicePixelRatio || 1;
-      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-      const PARTICLE_COUNT = isMobile ? 15000 : 30000;
+      const availableCount = positions.length / 3;
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const nativePixelRatio = window.devicePixelRatio || 1;
+      const startedAt = performance.now();
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const todayTime = today.getTime();
-      const getTime = () => (new Date().getTime() - todayTime) / 1000.0;
-
-      // ─── Noise ───
-      const noiseCache = new Map<string, number>();
-      const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
-      const lerp = (t: number, a: number, b: number) => a + t * (b - a);
-      const grad = (hash: number, x: number, y: number, z: number) => {
-        const h = hash & 15;
-        const u = h < 8 ? x : y;
-        const v = h < 4 ? y : h === 12 || h === 14 ? x : z;
-        return ((h & 1) === 0 ? u : -u) + ((h & 2) === 0 ? v : -v);
-      };
-      const noise3D = (x: number, y: number, z: number): number => {
-        const key = `${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`;
-        if (noiseCache.has(key)) return noiseCache.get(key)!;
-        const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
-        x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
-        const u = fade(x), v = fade(y), w = fade(z);
-        const A = (X + Y + Z) % 256, B = (X + Y + Z + 1) % 256;
-        const result = lerp(w,
-          lerp(v, lerp(u, grad(A, x, y, z), grad(B, x - 1, y, z)),
-            lerp(u, grad(A + 1, x, y - 1, z), grad(B + 1, x - 1, y - 1, z))),
-          lerp(v, lerp(u, grad(A + 1, x, y, z - 1), grad(B + 1, x - 1, y, z - 1)),
-            lerp(u, grad(A + 2, x, y - 1, z - 1), grad(B + 2, x - 1, y - 1, z - 1))));
-        if (noiseCache.size < 10000) noiseCache.set(key, result);
-        return result;
-      };
-
-      // ─── 파티클 구체 생성 ───
-      const createContinentParticles = (size: number, color: THREE.Color, count: number, seed: number) => {
-        const positions: number[] = [], velocities: number[] = [];
-        const scale = 1.0, continentThreshold = 0.2;
-        const backgroundRatio = 0.3, flareRatio = 0.3;
-        const continentDensityMultiplier = 5;
-
-        const backgroundCount = Math.floor(count * backgroundRatio);
-        const flareCount = Math.floor(count * flareRatio);
-        const continentBudget = count - backgroundCount - flareCount;
-
-        let attempts = 0, continentPoints = 0;
-        const maxAttempts = continentBudget * continentDensityMultiplier;
-        while (continentPoints < continentBudget && attempts < maxAttempts) {
-          attempts++;
-          const theta = Math.random() * Math.PI * 2;
-          const phi = Math.acos(2 * Math.random() - 1);
-          const x = Math.sin(phi) * Math.cos(theta);
-          const y = Math.sin(phi) * Math.sin(theta);
-          const z = Math.cos(phi);
-          let n = noise3D(x * scale + seed * 10, y * scale + seed * 10, z * scale + seed * 10);
-          n += noise3D(x * scale * 2 + seed * 10, y * scale * 2 + seed * 10, z * scale * 2 + seed * 10) * 0.5;
-          if (n > continentThreshold) {
-            const density = Math.max(0, (n - continentThreshold) / 0.1);
-            if (Math.random() < density * 0.9 + 0.1) {
-              const alt = 0.98 + Math.random() * 0.1;
-              positions.push(x * size * alt, y * size * alt, z * size * alt);
-              velocities.push(0, 0, 0);
-              continentPoints++;
-            }
-          }
-        }
-
-        const flareStreaks = Math.floor(flareCount / 6);
-        for (let streak = 0; streak < flareStreaks; streak++) {
-          const theta = Math.random() * Math.PI * 2;
-          const phi = Math.acos(2 * Math.random() - 1);
-          const x = Math.sin(phi) * Math.cos(theta);
-          const y = Math.sin(phi) * Math.sin(theta);
-          const z = Math.cos(phi);
-          let n = noise3D(x * scale + seed * 10, y * scale + seed * 10, z * scale + seed * 10);
-          n += noise3D(x * scale * 2 + seed * 10, y * scale * 2 + seed * 10, z * scale * 2 + seed * 10) * 0.5;
-          if (n > continentThreshold) {
-            const density = Math.max(0, (n - continentThreshold) / 0.1);
-            const streakLen = Math.floor(5 + density * 5);
-            for (let step = 0; step < streakLen; step++) {
-              const dist = 1.05 + step * 0.02;
-              const ro = 0.98 + Math.random() * 0.04;
-              positions.push(x * size * dist * ro, y * size * dist * ro, z * size * dist * ro);
-              velocities.push(0, 0, 0);
-            }
-          }
-        }
-
-        for (let i = 0; i < backgroundCount; i++) {
-          const theta = Math.random() * Math.PI * 2;
-          const phi = Math.acos(2 * Math.random() - 1);
-          const alt = 0.96 + Math.random() * 0.08;
-          positions.push(
-            Math.sin(phi) * Math.cos(theta) * size * alt,
-            Math.sin(phi) * Math.sin(theta) * size * alt,
-            Math.cos(phi) * size * alt
-          );
-          velocities.push(0, 0, 0);
-        }
-
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        geometry.setAttribute('velocity', new THREE.Float32BufferAttribute(velocities, 3));
-        geometry.setAttribute('originalPosition', new THREE.BufferAttribute(new Float32Array(positions), 3));
-
-        const material = new THREE.PointsMaterial({
-          size: 1.2,
-          color: color,
-          transparent: true,
-          opacity: 0.7,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-
-        return new THREE.Points(geometry, material);
-      };
-
-      // ─── 씬 셋업 ───
-      let camera = new THREE.OrthographicCamera(0, window.innerWidth, 0, window.innerHeight, -10000, 10000);
-      camera.position.z = 5.0;
+      const camera = new THREE.OrthographicCamera(0, window.innerWidth, 0, window.innerHeight, -10_000, 10_000);
+      camera.position.z = 5;
 
       const scene = new THREE.Scene();
-      scene.background = null;
-      scene.add(camera);
-
       const renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: false,
         alpha: true,
         powerPreference: 'high-performance',
+        preserveDrawingBuffer: false,
       });
-      renderer.setPixelRatio(Math.min(pixR, 2));
-      renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setClearColor(0x000000, 0);
 
-      const world = new THREE.Object3D();
-      scene.add(world);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const references = new Float32Array(availableCount * 2);
+      for (let index = 0; index < availableCount; index++) {
+        references[index * 2] = ((index % TEXTURE_WIDTH) + 0.5) / TEXTURE_WIDTH;
+        references[index * 2 + 1] = (Math.floor(index / TEXTURE_WIDTH) + 0.5) / TEXTURE_HEIGHT;
+      }
+      geometry.setAttribute('reference', new THREE.BufferAttribute(references, 2));
 
-      container.appendChild(renderer.domElement);
+      const gpuCompute = new GPUComputationRenderer(TEXTURE_WIDTH, TEXTURE_HEIGHT, renderer);
+      const positionTexture = gpuCompute.createTexture();
+      const velocityTexture = gpuCompute.createTexture();
+      const originalTexture = gpuCompute.createTexture();
+      const positionData = positionTexture.image.data as Float32Array;
+      const originalData = originalTexture.image.data as Float32Array;
+
+      for (let index = 0; index < availableCount; index++) {
+        const sourceOffset = index * 3;
+        const textureOffset = index * 4;
+        const x = positions[sourceOffset];
+        const y = positions[sourceOffset + 1];
+        const z = positions[sourceOffset + 2];
+        positionData[textureOffset] = originalData[textureOffset] = x;
+        positionData[textureOffset + 1] = originalData[textureOffset + 1] = y;
+        positionData[textureOffset + 2] = originalData[textureOffset + 2] = z;
+        positionData[textureOffset + 3] = originalData[textureOffset + 3] = 1;
+      }
+      originalTexture.needsUpdate = true;
+
+      const velocityVariable = gpuCompute.addVariable('textureVelocity', velocityShader, velocityTexture);
+      const positionVariable = gpuCompute.addVariable('texturePosition', positionShader, positionTexture);
+      gpuCompute.setVariableDependencies(velocityVariable, [velocityVariable, positionVariable]);
+      gpuCompute.setVariableDependencies(positionVariable, [velocityVariable, positionVariable]);
+
+      const sphereVelocity = new THREE.Vector2();
+      velocityVariable.material.uniforms.originalPosition = { value: originalTexture };
+      velocityVariable.material.uniforms.sphereVelocity = { value: sphereVelocity };
+      positionVariable.material.uniforms.originalPosition = { value: originalTexture };
+      positionVariable.material.uniforms.sphereVelocity = { value: sphereVelocity };
+
+      const computeError = gpuCompute.init();
+      if (computeError) throw new Error(`GPU particle simulation unavailable: ${computeError}`);
+
+      const uniforms = {
+        positionTexture: { value: gpuCompute.getCurrentRenderTarget(positionVariable).texture },
+        sphereColor: { value: new THREE.Color('#58ff8d') },
+        pointSize: { value: 1.35 },
+        pixelRatio: { value: 1 },
+        opacity: { value: 0.84 },
+      };
+      const material = new THREE.ShaderMaterial({
+        uniforms,
+        vertexShader: renderVertexShader,
+        fragmentShader: renderFragmentShader,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const particles = new THREE.Points(geometry, material);
+      particles.frustumCulled = false;
+
+      const sphereGroup = new THREE.Group();
+      sphereGroup.add(particles);
+      scene.add(sphereGroup);
+
+      const getSpherePosition = () => position === 'right'
+        ? { x: window.innerWidth * 0.7, y: window.innerHeight * 0.5 }
+        : { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
+      const updateSpherePosition = () => {
+        const nextPosition = getSpherePosition();
+        sphereGroup.position.set(nextPosition.x, nextPosition.y, 0);
+      };
+      updateSpherePosition();
+
       renderer.domElement.style.position = 'absolute';
-      renderer.domElement.style.top = '0';
-      renderer.domElement.style.left = '0';
+      renderer.domElement.style.inset = '0';
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.pointerEvents = 'none';
+      container.appendChild(renderer.domElement);
 
-      scene.add(new THREE.AmbientLight(0x404040));
-      const dirLight = new THREE.DirectionalLight(0xffffff, 1);
-      dirLight.position.set(0, 128, 128);
-      scene.add(dirLight);
+      let currentTier: QualityTier = prefersReducedMotion ? 'low' : 'base';
+      let currentCount = 0;
+      let currentDpr = 1;
+      let lastMeasuredFps = 0;
+      let highQualityWindows = 0;
 
-      // ─── 구체 배치 위치 계산 ───
-      const getSpherePosition = () => {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        if (position === 'right') {
-          // 우측 60% 영역의 중앙
-          return { x: w * 0.7, y: h * 0.5 };
-        }
-        return { x: w * 0.5, y: h * 0.5 };
+      const applyQuality = (tier: QualityTier) => {
+        currentTier = tier;
+        currentCount = Math.min(QUALITY[tier].count, availableCount);
+        currentDpr = Math.min(nativePixelRatio, QUALITY[tier].dpr);
+        geometry.setDrawRange(0, currentCount);
+        uniforms.pixelRatio.value = currentDpr;
+        renderer.setPixelRatio(currentDpr);
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
       };
+      applyQuality(currentTier);
 
-      const sphereGroup = new THREE.Group();
-      const color = new THREE.Color('hsl(140, 100%, 50%)');
-      const radius = 250;
-      const particles = createContinentParticles(radius, color, PARTICLE_COUNT, 0);
-      sphereGroup.add(particles);
-      const initPos = getSpherePosition();
-      sphereGroup.position.x = initPos.x;
-      sphereGroup.position.y = initPos.y;
-      (sphereGroup.userData as { velocity: { x: number; y: number } }).velocity = { x: 0, y: 0 };
-      world.add(sphereGroup);
-
-      // ─── velocity source ───
+      const palette = [
+        new THREE.Color('#58ff8d'), new THREE.Color('#00ff84'),
+        new THREE.Color('#00f5c4'), new THREE.Color('#45ff9a'),
+        new THREE.Color('#58ff8d'),
+      ];
+      const currentColor = new THREE.Color();
       const mouseDelta = { x: 0, y: 0 };
-      const lastMouse = { x: 0, y: 0 };
       const smoothDelta = { x: 0, y: 0 };
-
-      const onMouseMove = (e: MouseEvent) => {
-        mouseDelta.x += e.clientX - lastMouse.x;
-        mouseDelta.y += e.clientY - lastMouse.y;
-        lastMouse.x = e.clientX;
-        lastMouse.y = e.clientY;
-      };
-      window.addEventListener('mousemove', onMouseMove);
-
+      let hasPointerPosition = false;
+      let lastPointerX = 0;
+      let lastPointerY = 0;
       let lastScrollY = window.scrollY;
       let scrollDelta = 0;
-      const onScroll = () => {
-        const cur = window.scrollY;
-        scrollDelta += cur - lastScrollY;
-        lastScrollY = cur;
-      };
-      if (scrollSync) {
-        window.addEventListener('scroll', onScroll, { passive: true });
-      }
+      let activeFrames = prefersReducedMotion ? 0 : 1;
 
-      const updateSphereParticles = (group: THREE.Object3D) => {
-        const sphereVel = (group.userData as { velocity: { x: number; y: number } }).velocity;
-        const velocityMag = Math.sqrt(sphereVel.x * sphereVel.x + sphereVel.y * sphereVel.y);
-        const radialPush = Math.min(velocityMag * 0.5 + 3, 10);
-
-        for (let li = 0; li < group.children.length; li++) {
-          const p = group.children[li] as THREE.Points;
-          p.rotation.y += 0.0005;
-
-          const positions = (p.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-          const velocities = (p.geometry.attributes.velocity as THREE.BufferAttribute).array as Float32Array;
-          const originals = (p.geometry.attributes.originalPosition as THREE.BufferAttribute).array as Float32Array;
-          const count = positions.length / 3;
-
-          for (let i = 0; i < count; i++) {
-            const i3 = i * 3;
-            const x = positions[i3], y = positions[i3 + 1], z = positions[i3 + 2];
-            const ox = originals[i3], oy = originals[i3 + 1], oz = originals[i3 + 2];
-
-            velocities[i3] += sphereVel.x * 0.034;
-            velocities[i3 + 1] += sphereVel.y * 0.034;
-            velocities[i3] += (ox - x) * 0.02;
-            velocities[i3 + 1] += (oy - y) * 0.02;
-            velocities[i3 + 2] += (oz - z) * 0.02;
-            velocities[i3] *= 0.97;
-            velocities[i3 + 1] *= 0.97;
-            velocities[i3 + 2] *= 0.97;
-
-            const cr = Math.sqrt(x * x + y * y + z * z);
-            const or = Math.sqrt(ox * ox + oy * oy + oz * oz);
-            if (cr > 0.01) {
-              const inv = 1 / cr;
-              const dx = x * inv, dy = y * inv, dz = z * inv;
-              const push = -(dx * sphereVel.x + dy * sphereVel.y) / Math.max(velocityMag, 0.1);
-              const ro = push * radialPush;
-              const diff = (or + ro) - cr;
-              positions[i3] = x + velocities[i3] + dx * diff * 0.12;
-              positions[i3 + 1] = y + velocities[i3 + 1] + dy * diff * 0.12;
-              positions[i3 + 2] = z + velocities[i3 + 2] + dz * diff * 0.12;
-            }
-          }
-          (p.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      const onPointerMove = (event: PointerEvent) => {
+        if (!hasPointerPosition) {
+          lastPointerX = event.clientX;
+          lastPointerY = event.clientY;
+          hasPointerPosition = true;
+          return;
         }
+        mouseDelta.x += event.clientX - lastPointerX;
+        mouseDelta.y += event.clientY - lastPointerY;
+        lastPointerX = event.clientX;
+        lastPointerY = event.clientY;
+        activeFrames = 360;
       };
+      const onScroll = () => {
+        const nextScrollY = window.scrollY;
+        scrollDelta += nextScrollY - lastScrollY;
+        lastScrollY = nextScrollY;
+        activeFrames = 360;
+      };
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+      if (scrollSync) window.addEventListener('scroll', onScroll, { passive: true });
+
+      let performanceWindowStart = 0;
+      let performanceLastFrame = 0;
+      let performanceFrameTotal = 0;
+      let performanceSamples = 0;
+      let calibrationComplete = prefersReducedMotion;
+      const resetPerformanceWindow = (now: number) => {
+        performanceWindowStart = now;
+        performanceLastFrame = now;
+        performanceFrameTotal = 0;
+        performanceSamples = 0;
+      };
+      const samplePerformance = (now: number, enabled: boolean) => {
+        if (!enabled || !performanceWindowStart) {
+          resetPerformanceWindow(now);
+          return;
+        }
+        const frameTime = now - performanceLastFrame;
+        performanceLastFrame = now;
+        if (frameTime > 0 && frameTime < 120) {
+          performanceFrameTotal += frameTime;
+          performanceSamples += 1;
+        }
+        if (now - performanceWindowStart < 2_000 || performanceSamples < 20) return;
+
+        lastMeasuredFps = 1000 / (performanceFrameTotal / performanceSamples);
+        let targetTier: QualityTier = 'base';
+        if (lastMeasuredFps < 30) {
+          targetTier = 'low';
+          highQualityWindows = 0;
+        } else if (lastMeasuredFps >= 50) {
+          highQualityWindows += 1;
+          targetTier = highQualityWindows >= 2 ? 'high' : currentTier;
+        } else {
+          highQualityWindows = 0;
+        }
+        if (targetTier !== currentTier) applyQuality(targetTier);
+        resetPerformanceWindow(now);
+      };
+
+      const diagnosticWindow = window as Window & {
+        __FLUCTION_SPHERE_DIAGNOSTICS__?: {
+          renderer: THREE.WebGLRenderer['info'];
+          getState: () => Record<string, number | string | boolean>;
+        };
+      };
+      const diagnostics = {
+        renderer: renderer.info,
+        getState: () => ({
+          simulation: 'gpu-original-physics', tier: currentTier,
+          particleCount: currentCount, pixelRatio: currentDpr,
+          pointSize: uniforms.pointSize.value,
+          measuredFps: Number(lastMeasuredFps.toFixed(1)),
+          calibrationComplete, assetPointCount: availableCount,
+          deformationActive: activeFrames > 0,
+        }),
+      };
+      diagnosticWindow.__FLUCTION_SPHERE_DIAGNOSTICS__ = diagnostics;
 
       let rafId = 0;
+      let lastRenderedAt = 0;
+      const render = (now: number) => {
+        rafId = 0;
+        if (!calibrationComplete && now - startedAt > 6_500) calibrationComplete = true;
+        const deformationActive = activeFrames > 0;
+        const fullRate = !calibrationComplete || deformationActive;
+        const frameInterval = prefersReducedMotion ? 1000 / 15 : fullRate ? 0 : 1000 / 30;
+        if (frameInterval > 0 && now - lastRenderedAt < frameInterval - 1) {
+          rafId = requestAnimationFrame(render);
+          return;
+        }
 
-      const render = () => {
-        const elapsed = getTime();
-
-        const easing = 0.12;
-        smoothDelta.x += (mouseDelta.x - smoothDelta.x) * easing;
-        smoothDelta.y += (mouseDelta.y - smoothDelta.y) * easing;
+        lastRenderedAt = now;
+        const elapsed = (now - startedAt) / 1000;
+        smoothDelta.x += (mouseDelta.x - smoothDelta.x) * 0.12;
+        smoothDelta.y += (mouseDelta.y - smoothDelta.y) * 0.12;
         mouseDelta.x = 0;
         mouseDelta.y = 0;
+        const scrollVelocityY = scrollSync ? scrollDelta * 0.6 : 0;
+        scrollDelta = 0;
+        sphereVelocity.set(smoothDelta.x, smoothDelta.y + scrollVelocityY);
 
-        // 스크롤 → velocity y에 가산 (출렁임)
-        // ★ position은 fixed로 유지 (parallax 없음) — 항상 viewport에 보임
-        let scrollVelY = 0;
-        if (scrollSync) {
-          scrollVelY = scrollDelta * 0.6;
-          scrollDelta = 0;
-        }
-
-        if (sphereGroup) {
-          (sphereGroup.userData as { velocity: { x: number; y: number } }).velocity.x = smoothDelta.x;
-          (sphereGroup.userData as { velocity: { x: number; y: number } }).velocity.y = smoothDelta.y + scrollVelY;
-
-          sphereGroup.rotation.x = elapsed * 0.5;
-          sphereGroup.rotation.y = elapsed * 0.3;
-          updateSphereParticles(sphereGroup);
-        }
-
+        gpuCompute.compute();
+        uniforms.positionTexture.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
+        const palettePosition = ((elapsed % 30) / 30) * (palette.length - 1);
+        const paletteIndex = Math.min(Math.floor(palettePosition), palette.length - 2);
+        const mixValue = palettePosition - paletteIndex;
+        const smoothMix = mixValue * mixValue * (3 - 2 * mixValue);
+        currentColor.lerpColors(palette[paletteIndex], palette[paletteIndex + 1], smoothMix);
+        uniforms.sphereColor.value.copy(currentColor);
+        sphereGroup.rotation.x = elapsed * 0.5;
+        sphereGroup.rotation.y = elapsed * 0.3;
+        particles.rotation.y += 0.0005;
         renderer.render(scene, camera);
+        samplePerformance(now, !prefersReducedMotion && (!calibrationComplete || deformationActive));
+        if (activeFrames > 0) activeFrames -= 1;
         rafId = requestAnimationFrame(render);
       };
-      render();
+      rafId = requestAnimationFrame(render);
 
-      const onResize = () => {
-        camera = new THREE.OrthographicCamera(0, window.innerWidth, 0, window.innerHeight, -10000, 10000);
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        if (sphereGroup) {
-          const pos = getSpherePosition();
-          sphereGroup.position.x = pos.x;
-          sphereGroup.position.y = pos.y;
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+          return;
         }
+        resetPerformanceWindow(performance.now());
+        if (!rafId) rafId = requestAnimationFrame(render);
       };
+      const onResize = () => {
+        camera.left = 0;
+        camera.right = window.innerWidth;
+        camera.top = 0;
+        camera.bottom = window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
+        updateSpherePosition();
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
       window.addEventListener('resize', onResize);
 
-      cleanupRef.current = () => {
+      cleanup = () => {
         cancelAnimationFrame(rafId);
-        window.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        window.removeEventListener('pointermove', onPointerMove);
         if (scrollSync) window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
-        try {
-          container.removeChild(renderer.domElement);
-        } catch {
-          // ignore
+        if (diagnosticWindow.__FLUCTION_SPHERE_DIAGNOSTICS__ === diagnostics) {
+          delete diagnosticWindow.__FLUCTION_SPHERE_DIAGNOSTICS__;
         }
+        if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
+        geometry.dispose();
+        material.dispose();
+        gpuCompute.dispose();
+        originalTexture.dispose();
         renderer.dispose();
-        sphereGroup.traverse((obj) => {
-          const points = obj as THREE.Points;
-          if (points.geometry) points.geometry.dispose();
-          if (points.material) {
-            const mat = points.material as THREE.Material | THREE.Material[];
-            if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-            else mat.dispose();
-          }
-        });
       };
-    })();
+      if (cancelled) cleanup();
+    };
 
+    void initialize().catch((error) => console.error('[FluctionSphere] initialization failed', error));
     return () => {
       cancelled = true;
-      cleanupRef.current?.();
-      cleanupRef.current = null;
+      cleanup?.();
+      cleanup = null;
     };
   }, [scrollSync, position]);
 
@@ -359,14 +465,7 @@ export default function FluctionSphere({
     <div
       ref={containerRef}
       className={`pointer-events-none ${className}`}
-      style={{
-        position: 'fixed',  // ★ 항상 fixed — 스크롤해도 viewport에 보임
-        top: 0,
-        left: 0,
-        width: '100%',
-        height: '100%',
-        zIndex: 0,
-      }}
+      style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', zIndex: 0, contain: 'strict' }}
       aria-hidden="true"
     />
   );

@@ -1,0 +1,65 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    project: fluction
+    environment: classroom
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+        labels:
+          role: monitoring
+          server: monitoring-server
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: [alertmanager:9093]
+        labels:
+          role: monitoring
+          server: monitoring-server
+
+  - job_name: grafana
+    metrics_path: /admin/grafana/metrics
+    http_headers:
+      X-WEBAUTH-USER:
+        values: [fluction-prometheus]
+    static_configs:
+      - targets: [grafana:3001]
+        labels:
+          role: monitoring
+          server: monitoring-server
+
+  - job_name: node
+    scrape_interval: 15s
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/node.yml]
+        refresh_interval: 30s
+
+  - job_name: fluction-lb
+    metrics_path: /metrics
+    scrape_interval: 10s
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/lb.yml]
+        refresh_interval: 30s
+
+  - job_name: nvidia-dcgm
+    scrape_interval: 10s
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/dcgm.yml]
+        refresh_interval: 30s
+
+  - job_name: mongodb
+    scrape_interval: 30s
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/mongodb.yml]
+        refresh_interval: 30s

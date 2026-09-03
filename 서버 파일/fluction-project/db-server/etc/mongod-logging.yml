@@ -1,0 +1,6 @@
+# /etc/mongod.conf 의 systemLog 섹션에 병합한다.
+systemLog:
+  destination: file
+  logAppend: true
+  logRotate: reopen
+  path: /var/log/mongodb/mongod.log

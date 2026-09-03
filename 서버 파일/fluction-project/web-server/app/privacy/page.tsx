@@ -42,7 +42,7 @@ export default function PrivacyPage() {
             개인정보처리방침
           </p>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '2rem' }}>
-            최종 수정일: 2026년 5월 27일
+            최종 수정일: 2026년 9월 1일 · 버전 2026-09-01
           </p>
 
           <div
@@ -85,11 +85,16 @@ export default function PrivacyPage() {
                 생성 시각, 썸네일(200×200). 회원 탈퇴 또는 사용자 직접 삭제 시 즉시 파기,
                 7일 후 자동 삭제.
               </li>
+              <li>
+                <strong>이미지 접근 정보</strong>: 생성 작업 ID, 소유 회원 ID, 프롬프트 해시,
+                GPU 내부 저장 위치. 이미지 전달과 접근 권한 확인을 위해 최대 1시간 보관.
+              </li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
-              이용자가 입력하는 프롬프트 텍스트는 본 서비스에 저장되지 않으나,
-              컨텐츠 검열 목적으로 OpenAI Moderation API에 일시적으로 전송됩니다
-              (제5조 참조).
+              프롬프트 텍스트는 생성 기록으로 최대 7일 동안 저장됩니다. 검열 시스템은
+              프롬프트 원문을 별도 저장하지 않고 해시와 판정 정보만 최대 30일 보관합니다.
+              로컬 위험 점수가 검토 기준 이상인 프롬프트에 한해 OpenAI Moderation API로
+              일시적으로 전송됩니다(제5조 참조).
             </p>
           </Section>
 
@@ -97,7 +102,7 @@ export default function PrivacyPage() {
             <ul style={ulStyle}>
               <li>회원 정보: 회원 탈퇴 시까지</li>
               <li>접속 로그: 최대 30일 (서비스 운영 및 보안 목적)</li>
-              <li>생성된 이미지: GPU 서버에 일시 저장 후 자동 삭제 (1시간 이내)</li>
+              <li>생성된 이미지 및 이미지 접근 정보: GPU 서버와 데이터베이스에 일시 저장 후 자동 삭제 (1시간 이내)</li>
               <li>법령에 따른 보존이 필요한 경우 해당 법령에서 정한 기간</li>
               <li>생성 기록: 최대 7일 또는 이용자 삭제 요청 시까지</li>
             </ul>
@@ -128,8 +133,8 @@ export default function PrivacyPage() {
               }}
             >
               <p><strong>수탁자</strong>: OpenAI, Inc. (미국 소재)</p>
-              <p style={{ marginTop: '0.3rem' }}><strong>위탁 업무</strong>: 프롬프트 컨텐츠 검열 (Moderation API)</p>
-              <p style={{ marginTop: '0.3rem' }}><strong>전송 데이터</strong>: 이용자가 입력한 프롬프트 텍스트 (사용자 식별 정보 미포함)</p>
+              <p style={{ marginTop: '0.3rem' }}><strong>위탁 업무</strong>: 로컬 위험 점수가 검토 기준 이상인 프롬프트의 컨텐츠 검열</p>
+              <p style={{ marginTop: '0.3rem' }}><strong>전송 데이터</strong>: 검토 대상으로 선별된 프롬프트 텍스트 (사용자 식별 정보 미포함)</p>
               <p style={{ marginTop: '0.3rem' }}><strong>보관 기간</strong>: OpenAI의 데이터 처리 정책에 따름</p>
             </div>
             <p style={{ marginTop: '1rem' }}>
@@ -173,7 +178,10 @@ export default function PrivacyPage() {
               <li><strong>세션 보안</strong>: JWT(ES256) 기반 세션 관리, HttpOnly 쿠키 사용</li>
               <li><strong>접근 제어</strong>: 데이터베이스 접근 제한, 관리자 권한 분리</li>
               <li><strong>네트워크 보안</strong>: Rate Limiting, fail2ban 기반 침입 차단</li>
-              <li><strong>이미지 보안</strong>: 생성 이미지를 Blob URL로 전달, 직접 URL 노출 방지</li>
+              <li>
+                <strong>이미지 보안</strong>: 로그인 사용자와 생성 작업 소유자가 일치할 때만 전달하며,
+                브라우저 URL에 GPU 노드·파일명·프롬프트를 노출하지 않음
+              </li>
             </ul>
           </Section>
 

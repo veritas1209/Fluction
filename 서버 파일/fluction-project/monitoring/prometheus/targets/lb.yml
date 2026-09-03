@@ -1,0 +1,4 @@
+- targets: [172.141.0.208:8000]
+  labels:
+    role: lb
+    server: load-balancer

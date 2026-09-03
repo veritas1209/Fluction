@@ -26,7 +26,7 @@ const GenerationSchema = new Schema({
   thumbnail: { type: String, required: true },
 
   // 생성 시각
-  createdAt: { type: Date, default: Date.now, index: true },
+  createdAt: { type: Date, default: Date.now },
 });
 
 // TTL 인덱스 — 7일 (604800초) 지난 문서 자동 삭제

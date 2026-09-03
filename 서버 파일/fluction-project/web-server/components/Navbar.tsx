@@ -60,6 +60,7 @@ export default function Navbar({ variant = 'default' }: Props) {
 
   return (
     <nav
+      className="site-navbar"
       style={{
         position: 'fixed',
         top: 0,
@@ -74,6 +75,7 @@ export default function Navbar({ variant = 'default' }: Props) {
       }}
     >
       <div
+        className="site-navbar-inner"
         style={{
           maxWidth: '1280px',
           height: '100%',
@@ -87,6 +89,7 @@ export default function Navbar({ variant = 'default' }: Props) {
         {/* 로고 — 항상 메인(/)으로 */}
         <Link href="/" style={{ textDecoration: 'none' }}>
           <span
+            className="site-logo"
             style={{
               fontFamily: 'var(--font-audiowide), Audiowide, sans-serif',
               fontSize: '1.5rem',
@@ -107,11 +110,11 @@ export default function Navbar({ variant = 'default' }: Props) {
           ) : (
             variant === 'default' && (
               // 로그인 안 됨 + 메인 페이지 → 로그인/회원가입 버튼
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <Link href="/login" className="btn-ghost">
+              <div className="site-navbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <Link href="/login" className="btn-ghost site-navbar-action">
                   로그인
                 </Link>
-                <Link href="/register" className="btn-primary">
+                <Link href="/register" className="btn-primary site-navbar-action">
                   회원가입
                 </Link>
               </div>
@@ -120,6 +123,35 @@ export default function Navbar({ variant = 'default' }: Props) {
           )
         )}
       </div>
+      <style jsx>{`
+        .site-logo,
+        .site-navbar-actions,
+        .site-navbar-action {
+          flex-shrink: 0;
+          white-space: nowrap;
+          word-break: keep-all;
+        }
+
+        @media (max-width: 520px) {
+          .site-navbar-inner {
+            padding: 0 0.85rem !important;
+          }
+
+          .site-logo {
+            font-size: 1.05rem !important;
+            letter-spacing: 0.03em !important;
+          }
+
+          .site-navbar-actions {
+            gap: 0.35rem !important;
+          }
+
+          .site-navbar-action {
+            padding: 0.5rem 0.65rem !important;
+            font-size: 0.8rem !important;
+          }
+        }
+      `}</style>
     </nav>
   );
 }

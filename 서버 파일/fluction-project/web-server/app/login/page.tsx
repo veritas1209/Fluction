@@ -88,10 +88,10 @@ export default function LoginPage() {
           }}
         >
           <div
-            className="fade-in-up"
+            className="glass-card fade-in-up tech-auth-console"
             style={{
               width: '100%',
-              maxWidth: '420px',
+              maxWidth: '480px',
               animationDelay: '0.1s',
               opacity: 0,
             }}

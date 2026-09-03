@@ -3,11 +3,21 @@ import bcrypt from 'bcryptjs';
 import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
 import { validateUsername, validatePassword, validateEmail } from '@/lib/validate';
+import { PRIVACY_VERSION, TERMS_VERSION } from '@/lib/legal';
 
 export async function POST(req: NextRequest) {
   try {
     await connectDB();
-    const { username, password, passwordConfirm, email } = await req.json();
+    const {
+      username,
+      password,
+      passwordConfirm,
+      email,
+      acceptTerms,
+      acceptPrivacy,
+      termsVersion,
+      privacyVersion,
+    } = await req.json();
 
     // ─────── 1. 입력 검증 ───────
     const usernameCheck = validateUsername(username);
@@ -22,6 +32,18 @@ export async function POST(req: NextRequest) {
 
     if (password !== passwordConfirm) {
       return NextResponse.json({ error: '비밀번호가 일치하지 않습니다' }, { status: 400 });
+    }
+
+    if (
+      acceptTerms !== true
+      || acceptPrivacy !== true
+      || termsVersion !== TERMS_VERSION
+      || privacyVersion !== PRIVACY_VERSION
+    ) {
+      return NextResponse.json(
+        { error: '현재 이용약관과 개인정보처리방침에 동의해야 합니다' },
+        { status: 400 }
+      );
     }
 
     // 이메일은 선택사항 — 입력된 경우에만 검증
@@ -40,10 +62,15 @@ export async function POST(req: NextRequest) {
 
     // ─────── 3. 생성 ───────
     const hashedPassword = await bcrypt.hash(password, 12);
+    const acceptedAt = new Date();
     const user = await User.create({
       username,
       password: hashedPassword,
       email: email && email.trim() !== '' ? email.trim() : null,
+      termsVersion: TERMS_VERSION,
+      privacyVersion: PRIVACY_VERSION,
+      termsAcceptedAt: acceptedAt,
+      privacyAcceptedAt: acceptedAt,
     });
 
     return NextResponse.json({ message: '회원가입 성공', userId: user._id }, { status: 201 });

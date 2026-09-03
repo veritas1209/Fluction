@@ -1,0 +1,20 @@
+[Unit]
+Description=Fluction Prometheus, Alertmanager and Grafana stack
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/fluction-monitoring/docker-compose.yml
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/fluction-monitoring
+ExecStartPre=/usr/bin/docker compose config --quiet
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
+ExecReload=/usr/bin/docker compose up -d --remove-orphans
+RemainAfterExit=yes
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

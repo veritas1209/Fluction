@@ -316,6 +316,7 @@ function GenerateInner() {
 
           {error && (
             <div
+              className="tech-error-panel"
               role="alert"
               style={{
                 marginTop: '1rem',
@@ -484,7 +485,7 @@ function GenerateInner() {
           box-shadow:
             0 0 20px rgba(139, 92, 246, 0.18),
             0 0 50px rgba(139, 92, 246, 0.08),
-            0 0 80px rgba(74, 222, 128, 0.04);
+            0 0 80px rgba(0, 255, 106, 0.075);
         }
 
         .prompt-card {
@@ -522,6 +523,7 @@ function UsageBadge() {
 
   return (
     <div
+      className="tech-status-badge"
       title="오늘의 일일 한도"
       style={{
         display: 'flex',

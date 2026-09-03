@@ -94,7 +94,7 @@ export async function applyWatermark(
   `);
 
   // ─── 2. composite (가시 워터마크) + PNG 출력 ───
-  let processed = await image
+  let processed: Buffer = await image
     .composite([{ input: visibleSvg, top: 0, left: 0 }])
     .png()
     .toBuffer();

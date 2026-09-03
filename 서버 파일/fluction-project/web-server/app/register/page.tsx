@@ -6,6 +6,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import FluctionSphere from '@/components/FluctionSphere';
 import CosmicBackground from '@/components/CosmicBackground';
+import { PRIVACY_VERSION, TERMS_VERSION } from '@/lib/legal';
 
 type CheckState = 'idle' | 'checking' | 'available' | 'taken' | 'invalid';
 
@@ -87,7 +88,16 @@ export default function RegisterPage() {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, passwordConfirm, email }),
+        body: JSON.stringify({
+          username,
+          password,
+          passwordConfirm,
+          email,
+          acceptTerms: agreed,
+          acceptPrivacy: agreed,
+          termsVersion: TERMS_VERSION,
+          privacyVersion: PRIVACY_VERSION,
+        }),
       });
       const data = await res.json();
 

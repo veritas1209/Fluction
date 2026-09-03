@@ -41,7 +41,7 @@ export default function TermsPage() {
             이용약관
           </p>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '3rem' }}>
-            최종 수정일: 2026년 5월 27일
+            최종 수정일: 2026년 9월 1일 · 버전 2026-09-01
           </p>
 
           <Section title="제1조 (목적)">
@@ -79,8 +79,8 @@ export default function TermsPage() {
               {' '}이를 위반할 경우 관련 법령에 따른 제재를 받을 수 있습니다.
             </p>
             <p style={{ marginTop: '1rem' }}>
-              이용자가 입력한 프롬프트는 생성 기록 동의 시 본 서비스 DB에 보관되며,
-              그렇지 않은 경우 어떠한 형태로도 저장되지 않습니다. 생성된 이미지는
+              이용자가 입력한 프롬프트와 생성 설정, 썸네일은 생성 기록으로 자동 저장되며
+              최대 7일 또는 이용자가 직접 삭제할 때까지 보관됩니다. 원본 이미지는
               GPU 서버에 일시적으로만 저장되며, 일정 시간 후 자동 삭제됩니다.
             </p>
           </Section>
@@ -105,13 +105,15 @@ export default function TermsPage() {
               본 서비스는 부적절한 컨텐츠 생성을 방지하기 위해 다음의 안전 장치를 운영합니다:
             </p>
             <ul style={ulStyle}>
-              <li>OpenAI Moderation API를 이용한 프롬프트 사전 검사</li>
+              <li>관리자가 설정한 단어별 가중치 기반 프롬프트 사전 검사</li>
+              <li>로컬 위험 점수가 검토 기준 이상인 경우 OpenAI Moderation API 추가 검사</li>
               <li>생성 이미지에 대한 워터마크 및 메타데이터 적용</li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
-              이용자가 입력한 프롬프트는 컨텐츠 검열을 위해 OpenAI Inc.의 Moderation API로 전송되며,
-              OpenAI의 개인정보 처리 방침에 따라 처리됩니다. 본 서비스는 이용자의 프롬프트를
-              별도로 저장하거나 학습에 사용하지 않습니다.
+              일반적인 요청은 로컬 검열만 수행합니다. 로컬 위험 점수가 운영자가 정한 검토 기준
+              이상인 경우에만 이용자의 프롬프트가 OpenAI Inc.의 Moderation API로 전송되며,
+              OpenAI의 개인정보 처리 방침에 따라 처리됩니다. 검열 기록에는 프롬프트 원문 대신
+              해시와 판정 정보만 최대 30일 보관됩니다. 생성 기록은 제13조에 따라 별도로 보관됩니다.
             </p>
             <p style={{ marginTop: '1rem' }}>
               안전 장치가 모든 부적절한 컨텐츠를 완벽히 차단할 수는 없으며, 이용자가 본 약관을
@@ -133,7 +135,8 @@ export default function TermsPage() {
           <Section title="제8조 (사용량 제한)">
             <ul style={ulStyle}>
               <li>일반 이용자는 1일 10장까지 이미지를 생성할 수 있습니다 (한국 표준시 기준 자정 리셋).</li>
-              <li>동시에 1건의 이미지 생성만 처리됩니다.</li>
+              <li>Pro 이용자는 1일 50장, 동시에 2건까지 생성할 수 있으며 우선 대기열이 적용됩니다.</li>
+              <li>일반 이용자는 동시에 1건의 이미지 생성만 처리됩니다.</li>
               <li>위 제한은 서비스 운영 정책에 따라 변경될 수 있습니다.</li>
             </ul>
           </Section>
@@ -196,20 +199,24 @@ export default function TermsPage() {
               <li><strong>삭제 권리</strong>: 마이히스토리 페이지에서 언제든 개별 또는 전체 삭제 가능</li>
               <li><strong>회원 탈퇴 시</strong>: 모든 기록 즉시 삭제</li>
             </ul>
+            <p style={{ marginTop: '1rem' }}>
+              생성 직후 원본 이미지는 작업 ID와 회원 ID를 연결한 접근 정보로 보호됩니다.
+              해당 정보와 GPU 서버의 원본 이미지는 최대 1시간 보관되며, 로그인한 생성자 본인만
+              조회할 수 있습니다. 관리자도 다른 이용자의 원본 이미지를 일반 이미지 API로 열람할 수 없습니다.
+            </p>
           </Section>
 
           <Section title="제14조 (컨텐츠 검열 시스템)">
             본 서비스는 부적절한 컨텐츠 생성을 방지하기 위해 다음의 검열 시스템을 운영합니다:
             <ul style={ulStyle}>
-              <li><strong>키워드 기반 차단</strong>: 미성년자 관련 컨텐츠 등을 사전 차단 (현재 활성)</li>
-              <li><strong>OpenAI Moderation API 연동</strong>: 다양한 부적절 컨텐츠 분류 (구현 완료, 운영 비용 이슈로 현재 미활성)</li>
+              <li><strong>가중치 기반 로컬 검사</strong>: 관리자가 단어별 위험 점수와 차단 기준을 실시간 관리</li>
+              <li><strong>OpenAI Moderation API 연동</strong>: 로컬 점수가 검토 기준 이상인 요청만 추가 분류</li>
               <li><strong>AI 모델 자체 안전 장치</strong>: FLUX.2 모델 내장 안전 정렬</li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
-              OpenAI Moderation API는 코드 구현이 완료되어 있으며, 향후 운영 비용
-              확보 시 즉시 활성화 가능합니다. 활성화 시 이용자가 입력한 프롬프트는
-              컨텐츠 검열 목적으로 OpenAI Inc.의 Moderation API로 전송되며,
-              OpenAI의 개인정보 처리 방침에 따라 처리됩니다.
+              낮은 위험 점수의 일반 요청은 외부 API를 호출하지 않습니다. 로컬 검사 결과가
+              검토 기준 이상인 경우에만 프롬프트가 컨텐츠 검열 목적으로 OpenAI Inc.의
+              Moderation API로 전송됩니다.
             </p>
           </Section>
 

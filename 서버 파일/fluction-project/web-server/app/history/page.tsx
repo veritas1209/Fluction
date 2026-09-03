@@ -168,6 +168,7 @@ export default function HistoryPage() {
       <Navbar variant="authenticated" />
 
       <main
+        className="tech-page tech-history-page"
         style={{
           position: 'relative',
           zIndex: 1,
@@ -177,7 +178,7 @@ export default function HistoryPage() {
       >
         <div style={{ maxWidth: '900px', margin: '0 auto' }}>
           {/* 헤더 */}
-          <div style={{ marginBottom: '1.5rem' }}>
+          <div className="tech-page-header" style={{ marginBottom: '1.5rem' }}>
             <h1
               className="text-glow"
               style={{
@@ -329,6 +330,7 @@ function HistoryRow({
 }) {
   return (
     <div
+      className="tech-list-row history-row"
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -357,6 +359,7 @@ function HistoryRow({
       {/* 썸네일 */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        className="history-thumbnail"
         src={item.thumbnail}
         alt="썸네일"
         style={{

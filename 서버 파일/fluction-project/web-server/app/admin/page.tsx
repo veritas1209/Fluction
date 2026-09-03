@@ -7,6 +7,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import CosmicBackground from '@/components/CosmicBackground';
+import ModerationPolicyPanel from '@/components/admin/ModerationPolicyPanel';
+import OperationalAlertsPanel from '@/components/admin/OperationalAlertsPanel';
 
 interface Stats {
   totalUsers: number;
@@ -21,6 +23,7 @@ interface AdminUser {
   email: string | null;
   role: 'user' | 'pro' | 'admin';
   dailyCount: number;
+  dailyLimit: number;
   totalCount: number;
   inFlight: boolean;
   createdAt: string;
@@ -168,6 +171,7 @@ export default function AdminPage() {
       <Navbar variant="authenticated" />
 
       <main
+        className="tech-page tech-admin-page"
         style={{
           position: 'relative',
           zIndex: 1,
@@ -177,7 +181,8 @@ export default function AdminPage() {
       >
         <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
           {/* 헤더 */}
-          <div style={{ marginBottom: '2rem' }}>
+          <div className="tech-page-header" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
+            <div>
             <h1
               className="text-glow"
               style={{
@@ -191,6 +196,16 @@ export default function AdminPage() {
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
               관리자 전용 페이지
             </p>
+            </div>
+            <a
+              href="/admin/grafana/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-ghost"
+              style={{ padding: '0.7rem 1rem', flexShrink: 0, textDecoration: 'none' }}
+            >
+              GRAFANA 열기
+            </a>
           </div>
 
           {/* 통계 카드 4개 */}
@@ -207,6 +222,9 @@ export default function AdminPage() {
             <StatCard label="오늘 생성" value={stats?.todayCount ?? '-'} accent="violet" />
             <StatCard label="누적 생성" value={stats?.totalCount ?? '-'} accent="green" />
           </div>
+
+          <OperationalAlertsPanel />
+          <ModerationPolicyPanel />
 
           {/* 검색 */}
           <div
@@ -247,12 +265,12 @@ export default function AdminPage() {
           {/* 사용자 목록 */}
           <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
+              <table className="tech-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                     <Th>아이디</Th>
                     <Th>역할</Th>
-                    <Th align="right">오늘</Th>
+                    <Th align="right">오늘 / 한도</Th>
                     <Th align="right">누적</Th>
                     <Th>가입일</Th>
                   </tr>
@@ -296,7 +314,7 @@ export default function AdminPage() {
                         <Td>
                           <RoleBadge role={u.role} />
                         </Td>
-                        <Td align="right">{u.dailyCount}</Td>
+                        <Td align="right">{u.dailyCount} / {formatDailyLimit(u.dailyLimit)}</Td>
                         <Td align="right">{u.totalCount}</Td>
                         <Td>{formatDate(u.createdAt)}</Td>
                       </tr>
@@ -366,10 +384,10 @@ function StatCard({ label, value, accent }: { label: string; value: number | str
   const glowColor = accent === 'violet' ? 'var(--accent-violet-glow)' : 'var(--accent-green-glow)';
   return (
     <div
-      className="glass-card"
+      className="glass-card tech-stat-card"
       style={{
         padding: '1.25rem',
-        borderColor: accent === 'violet' ? 'rgba(139, 92, 246, 0.2)' : 'rgba(74, 222, 128, 0.2)',
+        borderColor: accent === 'violet' ? 'rgba(139, 92, 246, 0.2)' : 'rgba(0, 255, 106, 0.38)',
       }}
     >
       <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: '0.4rem' }}>{label}</p>
@@ -390,7 +408,7 @@ function StatCard({ label, value, accent }: { label: string; value: number | str
 function RoleBadge({ role }: { role: 'user' | 'pro' | 'admin' }) {
   const colors: Record<string, { bg: string; fg: string; border: string }> = {
     user:  { bg: 'rgba(148, 163, 184, 0.1)', fg: '#cbd5e1',                 border: 'rgba(148, 163, 184, 0.3)' },
-    pro:   { bg: 'rgba(74, 222, 128, 0.1)',  fg: 'var(--accent-green-glow)',  border: 'rgba(74, 222, 128, 0.3)' },
+    pro:   { bg: 'rgba(0, 255, 106, 0.12)',  fg: 'var(--accent-green-glow)',  border: 'rgba(0, 255, 106, 0.48)' },
     admin: { bg: 'rgba(139, 92, 246, 0.1)',  fg: 'var(--accent-violet-glow)', border: 'rgba(139, 92, 246, 0.4)' },
   };
   const c = colors[role];
@@ -448,6 +466,10 @@ function Td({ children, align = 'left' }: { children: React.ReactNode; align?: '
 function formatDate(iso: string) {
   const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatDailyLimit(limit: number) {
+  return limit < 0 ? '∞' : String(limit);
 }
 
 // ─── 사용자 상세 모달 ───
@@ -542,7 +564,7 @@ function UserModal({
         <div style={{ display: 'grid', gap: '0.7rem', marginBottom: '1.5rem', fontSize: '0.88rem' }}>
           <InfoRow label="ID" value={user.id} mono />
           <InfoRow label="역할" value={<RoleBadge role={user.role} />} />
-          <InfoRow label="오늘 사용량" value={String(user.dailyCount)} />
+          <InfoRow label="오늘 사용량 / 한도" value={`${user.dailyCount} / ${formatDailyLimit(user.dailyLimit)}`} />
           <InfoRow label="누적 생성" value={String(user.totalCount)} />
           <InfoRow label="가입일" value={formatDate(user.createdAt)} />
           <InfoRow label="상태" value={user.inFlight ? '생성 중' : '대기'} />
@@ -601,7 +623,7 @@ function UserModal({
             className="btn-ghost"
             style={{ width: '100%', padding: '0.6rem', fontSize: '0.85rem' }}
           >
-            오늘 사용량 리셋 (현재 {user.dailyCount})
+            오늘 사용량 리셋 (현재 {user.dailyCount} / 한도 {formatDailyLimit(user.dailyLimit)})
           </button>
         </div>
       </div>

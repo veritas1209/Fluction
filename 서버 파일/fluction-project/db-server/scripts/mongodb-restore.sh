@@ -12,8 +12,13 @@ set -e
 
 BACKUP_DIR="/var/backups/mongodb"
 DB_NAME="userdb"
-MONGODB_URI="mongodb://webuser:openstack@localhost:27017/userdb"
 KEY_FILE="/etc/mongodb-backup.key"
+
+if [ -f /etc/fluction/mongodb-backup.env ]; then
+    # shellcheck disable=SC1091
+    source /etc/fluction/mongodb-backup.env
+fi
+: "${MONGODB_URI:?MONGODB_URI must be set in /etc/fluction/mongodb-backup.env}"
 
 # ─── 인자 처리 ───
 DROP_FLAG=""

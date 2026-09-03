@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
+import { getRolePolicy } from '@/lib/quota';
 import User from '@/models/User';
 import mongoose from 'mongoose';
 
@@ -72,6 +73,7 @@ export async function PATCH(
       updates.dailyCount = 0;
       // 동시성 슬롯도 같이 해제 (혹시 stale 락 있으면 정리)
       updates.inFlight = false;
+      updates.inFlightCount = 0;
       updates.inFlightSince = null;
     }
 
@@ -79,14 +81,15 @@ export async function PATCH(
       return NextResponse.json({ error: 'No valid updates' }, { status: 400 });
     }
 
-    const updated = await User.findByIdAndUpdate(id, updates, { new: true })
-      .select('username email role dailyCount totalCount inFlight createdAt')
+    const updated = await User.findByIdAndUpdate(id, updates, { returnDocument: 'after' })
+      .select('username email role dailyCount dailyResetAt totalCount inFlight createdAt')
       .lean<{
         _id: mongoose.Types.ObjectId;
         username: string;
         email: string | null;
         role: string;
         dailyCount: number;
+        dailyResetAt: Date | null;
         totalCount: number;
         inFlight: boolean;
         createdAt: Date;
@@ -96,13 +99,17 @@ export async function PATCH(
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
+    const resetAt = updated.dailyResetAt ? new Date(updated.dailyResetAt) : null;
+    const effectiveDailyCount = resetAt && resetAt > new Date() ? updated.dailyCount : 0;
+
     return NextResponse.json({
       user: {
         id: String(updated._id),
         username: updated.username,
         email: updated.email ?? null,
         role: updated.role,
-        dailyCount: updated.dailyCount,
+        dailyCount: effectiveDailyCount,
+        dailyLimit: getRolePolicy(updated.role).dailyLimit,
         totalCount: updated.totalCount,
         inFlight: updated.inFlight,
         createdAt: updated.createdAt,

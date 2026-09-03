@@ -6,6 +6,12 @@ const UserSchema = new mongoose.Schema({
   password: { type: String, required: true },
   email:    { type: String, required: false, default: null },
 
+  // ─── 필수 약관 동의 이력 (시각은 서버에서 기록) ───
+  termsVersion:       { type: String, default: null },
+  privacyVersion:     { type: String, default: null },
+  termsAcceptedAt:    { type: Date, default: null },
+  privacyAcceptedAt:  { type: Date, default: null },
+
   // ─── 권한 (확장 가능: 'user' | 'pro' | 'admin' | 'enterprise' 등) ───
   role: {
     type: String,
@@ -22,6 +28,7 @@ const UserSchema = new mongoose.Schema({
   // ─── 동시성 ───
   inFlight:      { type: Boolean, default: false },
   inFlightSince: { type: Date,    default: null },
+  inFlightCount: { type: Number,  default: 0, min: 0 },
 
   createdAt: { type: Date, default: Date.now },
 }, {
