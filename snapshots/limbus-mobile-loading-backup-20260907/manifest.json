@@ -1,0 +1,26 @@
+{
+  "name": "limbus-mobile-loading-backup-20260907",
+  "source": "/home/ubuntu/limbus-mobile-loading-backup-20260907",
+  "mtime": 1788772280.7328985,
+  "kind": "partial-backup",
+  "build_id": "U_Bjt2p8G7Cu9k3xCuCx8",
+  "files": {
+    "page.tsx": {
+      "sha256": "770c1890ce7b3c86f7e34ef994700d4d39b13d78b654f9f1f73b5bf663734763",
+      "size": 32840,
+      "mode": "0o775"
+    }
+  },
+  "excluded": [
+    {
+      "path": ".next",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "verified-home.html",
+      "reason": "runtime/private/generated/or-link"
+    }
+  ],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
