@@ -1,0 +1,37 @@
+{
+  "name": "ui-20260902-design-pass",
+  "source": "/home/ubuntu/deploy-backups/ui-20260902-design-pass",
+  "mtime": 1788335588.8728595,
+  "kind": "partial-backup",
+  "build_id": null,
+  "files": {
+    "components/FluctionSphere.tsx": {
+      "sha256": "6ed45b448857781f13d52aa22a25385b238346923995cb74b43ac6d43e770a5a",
+      "size": 17215,
+      "mode": "0o644"
+    },
+    "components/CosmicBackground/cosmic.module.css": {
+      "sha256": "a850bd4af5436bc42544c88ba6ad28648cb99dda381e18f1671b8e6d83a54ff4",
+      "size": 6199,
+      "mode": "0o664"
+    },
+    "components/CosmicBackground/index.tsx": {
+      "sha256": "0ca2bb051307f5baf97933ec1ebffdff919b9ddd13866561a8f54eaafbed2a31",
+      "size": 6441,
+      "mode": "0o664"
+    },
+    "app/page.tsx": {
+      "sha256": "63c4fa17972402d9217c2545462f8468c28098784c7410fbb935d38c6ccd98b4",
+      "size": 12756,
+      "mode": "0o644"
+    },
+    "app/mypage/page.tsx": {
+      "sha256": "cb70577351dd3288d3e2040105b2ff6884f703c22ea8040c4601207a20c30303",
+      "size": 14350,
+      "mode": "0o664"
+    }
+  },
+  "excluded": [],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
