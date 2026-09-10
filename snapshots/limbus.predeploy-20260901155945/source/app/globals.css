@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+/* ─────────────────────────────────────────────
+   FONTS
+   ───────────────────────────────────────────── */
+@font-face {
+  font-family: "Gyeonggi Title";
+  src: url("/fonts/GyeonggiTitle-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gyeonggi Title";
+  src: url("/fonts/GyeonggiTitle-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ─────────────────────────────────────────────
+   THEME TOKENS
+   ───────────────────────────────────────────── */
+:root {
+  --bg-deep:     #0a0814;
+  --bg-base:    #000000;     /* 순수 검정 — CosmicBackground 컴포넌트가 베이스 색 담당 */
+  --bg-elevated: #1a1535;
+  --bg-hover:    #251f45;
+
+  --accent-violet: #8b5cf6;
+  --accent-violet-glow: #a78bfa;
+  --accent-green:  #4ade80;
+  --accent-green-glow: #86efac;
+
+  --text-primary:   #f3f0ff;
+  --text-secondary: #f3f0ff;   /* 본문급 */
+  --text-muted:     #a8a1c5;   /* 보조 텍스트도 잘 읽힘 */
+
+  --border-subtle: rgba(139, 92, 246, 0.12);
+  --border-glow:   rgba(139, 92, 246, 0.4);
+
+  --font-display: 'Audiowide', system-ui, sans-serif;
+  --font-body:    'Gyeonggi Title', 'Audiowide', system-ui, sans-serif;
+}
+
+/* ─────────────────────────────────────────────
+   BASE
+   ───────────────────────────────────────────── */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  background: #000;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* body::before, body::after 제거 — CosmicBackground 컴포넌트가 처리 */
+
+/* ─────────────────────────────────────────────
+   UTILITY CLASSES
+   ───────────────────────────────────────────── */
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.text-glow {
+  text-shadow: 0 0 20px rgba(167, 139, 250, 0.6),
+               0 0 40px rgba(139, 92, 246, 0.3);
+}
+
+.text-glow-green {
+  text-shadow: 0 0 20px rgba(134, 239, 172, 0.6),
+               0 0 40px rgba(74, 222, 128, 0.3);
+}
+
+.glass-card {
+  background: linear-gradient(135deg,
+    rgba(26, 21, 53, 0.7),
+    rgba(17, 13, 36, 0.5));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+}
+
+.input-glass {
+  width: 100%;
+  background: rgba(10, 8, 20, 0.6);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  transition: all 0.2s ease;
+  outline: none;
+}
+
+.input-glass:focus {
+  border-color: var(--accent-violet);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15),
+              0 0 20px rgba(139, 92, 246, 0.2);
+}
+
+.input-glass::placeholder {
+  color: var(--text-muted);
+}
+
+.input-glass.error {
+  border-color: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.15);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--accent-violet), #6d28d9);
+  color: white;
+  font-family: var(--font-body);
+  font-weight: 700;
+  padding: 0.75rem 1.5rem;
+  border-radius: 10px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-decoration: none;
+}
+
+.btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px rgba(139, 92, 246, 0.4),
+              0 0 40px rgba(139, 92, 246, 0.2);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-weight: 500;
+  padding: 0.5rem 1.25rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-decoration: none;
+}
+
+.btn-ghost:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-glow);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-deep);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--bg-hover);
+  border-radius: 5px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-violet);
+}
+
+.error-text {
+  color: #f87171;
+  font-size: 0.85rem;
+  margin-top: 0.5rem;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-in-up {
+  animation: fadeInUp 0.8s ease-out forwards;
+}
