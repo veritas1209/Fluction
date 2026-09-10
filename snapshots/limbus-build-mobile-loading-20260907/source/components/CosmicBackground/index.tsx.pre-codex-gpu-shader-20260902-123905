@@ -1,0 +1,194 @@
+'use client';
+
+import { useEffect, useMemo, useRef } from 'react';
+import styles from './cosmic.module.css';
+
+/**
+ * 우주 배경 컴포넌트
+ *
+ * 구성:
+ *  - 별: 3층 (먼/중간/가까운) 패럴랙스
+ *        화면 하단 중앙을 축으로 시계방향 일주운동 (60초/회전)
+ *        30% 별이 5-10초 주기로 깜빡임, 30% 별이 컬러시프트
+ *  - 유성: 좌상→우하, 3-5초마다 새로 등장
+ *  - 베이스 색: 보라→청록→푸른→보라 30초 사이클
+ *
+ * props:
+ *   - position: 'center' | 'right'  (로그인 페이지에선 'right')
+ */
+
+interface Props {
+  position?: 'center' | 'right';
+}
+
+interface StarData {
+  x: number;
+  y: number;
+  size: number;
+  brightness: number;
+  twinkles: boolean;
+  shiftsColor: boolean;
+  delay: number;
+}
+
+// Deterministic random (seed 기반)
+function seededRandom(seed: number) {
+  let state = seed;
+  return () => {
+    state = (state * 9301 + 49297) % 233280;
+    return state / 233280;
+  };
+}
+
+function generateStars(count: number, seed: number): StarData[] {
+  const rand = seededRandom(seed);
+  const stars: StarData[] = [];
+  for (let i = 0; i < count; i++) {
+    stars.push({
+      x: rand() * 100,           // %
+      y: rand() * 100,           // %
+      size: rand() * 1.5 + 0.5,  // 0.5 ~ 2px
+      brightness: rand() * 0.6 + 0.4, // 0.4 ~ 1.0
+      twinkles: rand() < 0.3,
+      shiftsColor: rand() < 0.3,
+      delay: rand() * 10,        // 깜빡임 시작 지연 0~10s
+    });
+  }
+  return stars;
+}
+
+export default function CosmicBackground({ position = 'center' }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const layer1Ref = useRef<HTMLDivElement>(null); // 먼 별
+  const layer2Ref = useRef<HTMLDivElement>(null); // 중간 별
+  const layer3Ref = useRef<HTMLDivElement>(null); // 가까운 별
+
+  // 별 데이터 (마운트 시 한 번만 생성, deterministic)
+  const isMobile = typeof window !== 'undefined' &&
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  const total = isMobile ? 200 : 500;
+  // 레이어별 분배: 먼 50%, 중간 30%, 가까운 20%
+  const farCount = Math.floor(total * 0.5);
+  const midCount = Math.floor(total * 0.3);
+  const nearCount = total - farCount - midCount;
+
+  const farStars = useMemo(() => generateStars(farCount, 1001), [farCount]);
+  const midStars = useMemo(() => generateStars(midCount, 2002), [midCount]);
+  const nearStars = useMemo(() => generateStars(nearCount, 3003), [nearCount]);
+
+  // 마우스 패럴랙스
+  useEffect(() => {
+    let rafId = 0;
+    let targetX = 0, targetY = 0;
+    let currentX = 0, currentY = 0;
+
+    const onMouseMove = (e: MouseEvent) => {
+      // -0.5 ~ 0.5 정규화
+      targetX = (e.clientX / window.innerWidth - 0.5);
+      targetY = (e.clientY / window.innerHeight - 0.5);
+    };
+
+    const tick = () => {
+      // easing
+      currentX += (targetX - currentX) * 0.06;
+      currentY += (targetY - currentY) * 0.06;
+
+      // 레이어별 다른 강도 (먼=5px, 중간=10px, 가까운=15px)
+      if (layer1Ref.current) {
+        layer1Ref.current.style.transform = `translate(${currentX * 5}px, ${currentY * 5}px)`;
+      }
+      if (layer2Ref.current) {
+        layer2Ref.current.style.transform = `translate(${currentX * 10}px, ${currentY * 10}px)`;
+      }
+      if (layer3Ref.current) {
+        layer3Ref.current.style.transform = `translate(${currentX * 15}px, ${currentY * 15}px)`;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  // 위치 — 로그인 페이지일 땐 우측으로 이동 (구체와 동일)
+  const offsetX = position === 'right' ? '20vw' : '0';
+
+  return (
+    <div
+      ref={containerRef}
+      className={styles.cosmos}
+      style={{
+        // CSS variable로 X 오프셋 주입
+        ['--cosmos-offset-x' as string]: offsetX,
+      }}
+      aria-hidden="true"
+    >
+      {/* 베이스 색 시프트 레이어 */}
+      <div className={styles.colorShift} />
+
+      {/* 일주운동 회전 컨테이너 — 별 3층이 함께 회전 */}
+      <div className={styles.rotator}>
+        {/* 패럴랙스 레이어 3층 */}
+        <div ref={layer1Ref} className={styles.parallaxLayer}>
+          <StarLayer stars={farStars} layerClass={styles.farLayer} />
+        </div>
+        <div ref={layer2Ref} className={styles.parallaxLayer}>
+          <StarLayer stars={midStars} layerClass={styles.midLayer} />
+        </div>
+        <div ref={layer3Ref} className={styles.parallaxLayer}>
+          <StarLayer stars={nearStars} layerClass={styles.nearLayer} />
+        </div>
+
+        {/* 유성 — 회전 컨테이너 안에 두지 않고 별도로 (유성은 자체 방향 유지) */}
+      </div>
+
+      {/* 유성 — 회전 영향 받지 않게 바깥 */}
+      <div className={styles.meteorContainer}>
+        {[...Array(8)].map((_, i) => (
+          <div
+            key={i}
+            className={styles.meteor}
+            style={{
+              top: `${(i * 13) % 60}%`,
+              left: `${(i * 17) % 30}%`,
+              animationDelay: `${i * 0.6}s`,
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 별 한 레이어 렌더링
+function StarLayer({ stars, layerClass }: { stars: StarData[]; layerClass: string }) {
+  return (
+    <div className={layerClass}>
+      {stars.map((s, i) => (
+        <div
+          key={i}
+          className={
+            s.shiftsColor && s.twinkles ? styles.starShiftTwinkle :
+            s.shiftsColor ? styles.starShift :
+            s.twinkles ? styles.starTwinkle :
+            styles.star
+          }
+          style={{
+            left: `${s.x}%`,
+            top: `${s.y}%`,
+            width: `${s.size}px`,
+            height: `${s.size}px`,
+            opacity: s.brightness,
+            animationDelay: `${s.delay}s`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
