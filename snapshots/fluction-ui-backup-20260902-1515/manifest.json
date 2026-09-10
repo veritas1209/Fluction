@@ -1,0 +1,27 @@
+{
+  "name": "fluction-ui-backup-20260902-1515",
+  "source": "/home/ubuntu/fluction-ui-backup-20260902-1515",
+  "mtime": 1788331300.1482935,
+  "kind": "partial-backup",
+  "build_id": "dMYkiiHjRgDAyfwCCM6P_",
+  "files": {
+    "Navbar.tsx": {
+      "sha256": "8ff32d236cdbeeaafe952d64eff1e129454cf533d0f7a2d18c3062de481b32e0",
+      "size": 3483,
+      "mode": "0o664"
+    },
+    "page.tsx": {
+      "sha256": "d2957f7a173f268cc3d384baa24c06a7dd1936f11378bde17cea650ac9c01540",
+      "size": 11483,
+      "mode": "0o664"
+    }
+  },
+  "excluded": [
+    {
+      "path": ".next",
+      "reason": "runtime/private/generated/or-link"
+    }
+  ],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
