@@ -1,0 +1,26 @@
+{
+  "name": "limbus-gallery-scale-backup-20260907",
+  "source": "/home/ubuntu/limbus-gallery-scale-backup-20260907",
+  "mtime": 1788770841.5535784,
+  "kind": "partial-backup",
+  "build_id": "fqAy7erYrugcqGPA5VnUb",
+  "files": {
+    "SpaceGallery.tsx": {
+      "sha256": "1caaac77e15e521555f2d2ed5241a1a38e33f1fdee701548b454a608debd6f44",
+      "size": 15952,
+      "mode": "0o775"
+    }
+  },
+  "excluded": [
+    {
+      "path": ".next",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "verified-home.html",
+      "reason": "runtime/private/generated/or-link"
+    }
+  ],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
