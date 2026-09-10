@@ -1,0 +1,54 @@
+{
+  "name": "limbus-backups",
+  "source": "/home/ubuntu/limbus-backups",
+  "mtime": 1788421551.3848488,
+  "kind": "partial-backup",
+  "build_id": null,
+  "files": {
+    "clipboard-20260903/generate-page.tsx.before": {
+      "sha256": "7aab4394dc2869c4d75224717ccdd120d83033cce677e3f68cc670dfb6c988cc",
+      "size": 32253,
+      "mode": "0o755"
+    },
+    "clipboard-20260903/generate-route.ts.before": {
+      "sha256": "f4e5c3da581adeed79cc87e1c9eb4da92e4abdc501c8faa4bd0c7ef67e317724",
+      "size": 15461,
+      "mode": "0o755"
+    },
+    "clipboard-20260903/nginx-default.before": {
+      "sha256": "a1784ae0ea85ae15dfe1e8b0a50c580b08667935b9cfafc65e6c6c5d4ff343fe",
+      "size": 5141,
+      "mode": "0o644"
+    },
+    "img2img-20260903/nginx-default.before": {
+      "sha256": "c343f1de72843b719d06a7e57e23cf5fee687ba545faa462eafc46985084c28f",
+      "size": 5001,
+      "mode": "0o644"
+    },
+    "og-20260903/layout.tsx.before": {
+      "sha256": "82e201fb64ff10bcee0739db0e305f4f6c764e21d7bd1a60f75555e6b345bfcf",
+      "size": 795,
+      "mode": "0o644"
+    }
+  },
+  "excluded": [
+    {
+      "path": "clipboard-20260903/.next.before",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "img2img-20260903/.next.before",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "img2img-20260903/sources-before.tar.gz",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "og-20260903/.next.before",
+      "reason": "runtime/private/generated/or-link"
+    }
+  ],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}

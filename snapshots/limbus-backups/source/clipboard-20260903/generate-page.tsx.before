@@ -1,0 +1,968 @@
+'use client';
+
+import { useState, useRef, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import Navbar from '@/components/Navbar';
+import CosmicBackground from '@/components/CosmicBackground';
+import GenerationPanel, { GenParams } from '@/components/GenerationPanel';
+import {
+  ratioToCss,
+  DEFAULT_RATIO,
+  DEFAULT_QUALITY,
+  DEFAULT_STEPS,
+  Quality,
+  Ratio,
+} from '@/lib/workflow';
+
+const QUALITY_WIDTH_SCALE: Record<Quality, number> = {
+  low:    0.65,
+  medium: 0.82,
+  high:   1.0,
+};
+
+const VALID_RATIOS: Ratio[] = ['1:1', '16:9', '9:16', '4:3', '3:4'];
+const VALID_QUALITIES: Quality[] = ['low', 'medium', 'high'];
+
+export default function GeneratePage() {
+  return (
+    <Suspense fallback={null}>
+      <GenerateInner />
+    </Suspense>
+  );
+}
+
+function GenerateInner() {
+  const searchParams = useSearchParams();
+
+  const [promptText, setPromptText] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [images, setImages] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [referenceFile, setReferenceFile] = useState<File | null>(null);
+  const [referencePreview, setReferencePreview] = useState('');
+  const [dragActive, setDragActive] = useState(false);
+
+  const [params, setParams] = useState<GenParams>({
+    ratio: DEFAULT_RATIO,
+    quality: DEFAULT_QUALITY,
+    steps: DEFAULT_STEPS,
+    seed: '',
+  });
+
+  const [displayRatio, setDisplayRatio] = useState(params.ratio);
+  const [displayQuality, setDisplayQuality] = useState(params.quality);
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // URL 파라미터로 폼 자동 채움 (히스토리 → 재생성)
+  useEffect(() => {
+    const p = searchParams.get('prompt');
+    const r = searchParams.get('ratio');
+    const q = searchParams.get('quality');
+    const st = searchParams.get('steps');
+    const sd = searchParams.get('seed');
+
+    if (p) setPromptText(p);
+
+    setParams((prev) => ({
+      ratio: VALID_RATIOS.includes(r as Ratio) ? r as Ratio : prev.ratio,
+      quality: VALID_QUALITIES.includes(q as Quality) ? q as Quality : prev.quality,
+      steps: st && !isNaN(parseInt(st)) ? parseInt(st) : prev.steps,
+      seed: sd && !isNaN(parseInt(sd)) ? sd : prev.seed,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // blob URL cleanup
+  useEffect(() => {
+    return () => {
+      images.forEach((url) => {
+        if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+      });
+    };
+  }, [images]);
+
+  useEffect(() => {
+    return () => {
+      if (referencePreview) URL.revokeObjectURL(referencePreview);
+    };
+  }, [referencePreview]);
+
+  const selectReferenceImage = (file: File | null) => {
+    if (!file || generating) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('JPEG, PNG, WebP 이미지만 첨부할 수 있습니다');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setError('첨부 이미지는 8MB 이하만 사용할 수 있습니다');
+      return;
+    }
+    setError('');
+    setReferenceFile(file);
+    setReferencePreview(URL.createObjectURL(file));
+  };
+
+  const removeReferenceImage = () => {
+    if (generating) return;
+    setReferenceFile(null);
+    setReferencePreview('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragActive(false);
+    selectReferenceImage(event.dataTransfer.files?.[0] ?? null);
+  };
+
+  const toBlobUrls = async (urls: string[]): Promise<{ blobUrls: string[]; blobs: Blob[] }> => {
+    const results = await Promise.all(
+      urls.map(async (url) => {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const res = await fetch(url, {
+              credentials: 'include',
+              cache: 'no-store',
+            });
+            if (res.ok) {
+              const blob = await res.blob();
+              if (blob.size > 0) {
+                return { blobUrl: URL.createObjectURL(blob), blob };
+              }
+            }
+          } catch {
+            // 짧은 네트워크 단절이나 모바일 메모리 압박은 재시도 후 처리한다.
+          }
+          if (attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+          }
+        }
+        return null;
+      })
+    );
+    const valid = results.filter((r): r is { blobUrl: string; blob: Blob } => r !== null);
+    return {
+      blobUrls: valid.map((v) => v.blobUrl),
+      blobs: valid.map((v) => v.blob),
+    };
+  };
+
+  // 썸네일 생성 (Canvas로 200x200 다운스케일 → base64 PNG)
+  const makeThumbnail = (blob: Blob): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        try {
+          const maxSize = 200;
+          let w = img.width;
+          let h = img.height;
+          if (w > h) {
+            h = Math.round((h / w) * maxSize);
+            w = maxSize;
+          } else {
+            w = Math.round((w / h) * maxSize);
+            h = maxSize;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(url);
+            return reject('canvas context fail');
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/png');
+          URL.revokeObjectURL(url);
+          resolve(dataUrl);
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          reject(e);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject('image load fail');
+      };
+      img.src = url;
+    });
+  };
+
+  // 히스토리에 저장 (실패해도 사용자 흐름 방해 X)
+  const saveToHistory = async (blob: Blob, usedSeed: number) => {
+    try {
+      const thumbnail = await makeThumbnail(blob);
+      await fetch('/api/history', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: promptText.trim(),
+          ratio: params.ratio,
+          quality: params.quality,
+          steps: params.steps,
+          seed: usedSeed,
+          thumbnail,
+        }),
+      });
+    } catch (e) {
+      console.error('[history save]', e);
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!promptText.trim() || generating) return;
+    setError('');
+    setGenerating(true);
+
+    images.forEach((url) => {
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    });
+    setImages([]);
+
+    setDisplayRatio(params.ratio);
+    setDisplayQuality(params.quality);
+
+    try {
+      const seedNum = params.seed === ''
+        ? Math.floor(Math.random() * 0x7fffffff)
+        : parseInt(params.seed);
+      const requestFields = {
+        prompt: promptText.trim(),
+        ratio: params.ratio,
+        quality: params.quality,
+        steps: params.steps,
+        seed: seedNum,
+      };
+      let body: BodyInit;
+      const headers: HeadersInit = {};
+      if (referenceFile) {
+        const form = new FormData();
+        Object.entries(requestFields).forEach(([key, value]) => form.append(key, String(value)));
+        form.append('referenceImage', referenceFile, referenceFile.name);
+        body = form;
+      } else {
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify(requestFields);
+      }
+
+      const res = await fetch('/api/generate', { method: 'POST', headers, body });
+      const data = await res.json();
+
+      window.dispatchEvent(new Event('user:refresh'));
+
+      if (res.status === 400 && data.code === 'MODERATION_BLOCKED') {
+        setError(data.error);
+        return;
+      }
+      if (res.status === 429) {
+        setError(data.error || '요청이 거부되었습니다');
+        return;
+      }
+
+      if (data.images && Array.isArray(data.images)) {
+        const { blobUrls, blobs } = await toBlobUrls(data.images);
+        if (blobUrls.length === 0) {
+          if (typeof data.job_id === 'string') {
+            try {
+              await fetch('/api/generate/refund', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ jobId: data.job_id }),
+                credentials: 'include',
+                keepalive: true,
+              });
+              window.dispatchEvent(new Event('user:refresh'));
+            } catch {
+              // 환불 요청 자체가 실패해도 원래 이미지 오류를 사용자에게 우선 알린다.
+            }
+          }
+          setError('이미지를 불러올 수 없습니다');
+        } else {
+          setImages(blobUrls);
+          // 첫 이미지 히스토리에 자동 저장
+          if (blobs[0]) {
+            saveToHistory(blobs[0], seedNum);
+          }
+        }
+      } else {
+        setError(data.detail || data.error || '이미지 생성에 실패했습니다');
+      }
+    } catch {
+      setError('이미지 생성 중 오류가 발생했습니다');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleGenerate();
+    }
+  };
+
+  const boxState = generating ? 'generating' : images.length > 0 ? 'result' : 'empty';
+  const widthScale = QUALITY_WIDTH_SCALE[displayQuality];
+
+  return (
+    <>
+      <CosmicBackground position="center" />
+      <Navbar variant="authenticated" />
+
+      <GenerationPanel
+        params={params}
+        onChange={setParams}
+        mobileOpen={panelOpen}
+        onMobileClose={() => setPanelOpen(false)}
+      />
+
+      <main
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          minHeight: '100vh',
+          paddingTop: '88px',
+          paddingBottom: '180px',
+          paddingLeft: '1rem',
+          paddingRight: '1rem',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+        }}
+        className="generate-main"
+      >
+        <button
+          onClick={() => setPanelOpen(true)}
+          className="hamburger-btn"
+          aria-label="설정 열기"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+            <line x1="3" y1="6"  x2="21" y2="6"  />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+
+        <div
+          style={{
+            width: '100%',
+            maxWidth: '820px',
+            margin: '0 auto',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+          }}
+        >
+          <div
+            className={`glass-card result-box result-box-${boxState}`}
+            style={{
+              width: `${widthScale * 100}%`,
+              aspectRatio: ratioToCss(displayRatio),
+              maxHeight: 'calc(100vh - 320px)',
+              minHeight: '280px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+              transition: 'width 0.35s ease, aspect-ratio 0.35s ease, box-shadow 0.4s ease',
+              background: images.length > 0 ? '#000' : undefined,
+            }}
+          >
+            {generating ? (
+              <GeneratingIndicator />
+            ) : images.length > 0 ? (
+              <ImageDisplay images={images} />
+            ) : (
+              <EmptyState />
+            )}
+          </div>
+
+          {error && (
+            <div
+              className="tech-error-panel"
+              role="alert"
+              style={{
+                marginTop: '1rem',
+                width: '100%',
+                padding: '0.75rem 1rem',
+                borderRadius: '0.5rem',
+                fontSize: '0.85rem',
+                background: 'rgba(248, 113, 113, 0.1)',
+                border: '1px solid rgba(248, 113, 113, 0.3)',
+                color: '#fca5a5',
+              }}
+            >
+              {error}
+            </div>
+          )}
+        </div>
+
+        <div
+          className="prompt-bar"
+          style={{
+            position: 'fixed',
+            bottom: 0,
+            right: 0,
+            padding: '1rem 1rem 1.5rem',
+            background: 'linear-gradient(to top, var(--bg-base) 60%, transparent)',
+            zIndex: 10,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '820px',
+              margin: '0 auto',
+            }}
+          >
+            <div
+              className={'glass-card prompt-card' + (dragActive ? ' drag-active' : '')}
+              onDragEnter={(event) => {
+                event.preventDefault();
+                if (!generating) setDragActive(true);
+              }}
+              onDragOver={(event) => event.preventDefault()}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragActive(false);
+              }}
+              onDrop={handleDrop}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={generating}
+                onChange={(event) => selectReferenceImage(event.target.files?.[0] ?? null)}
+                className="reference-file-input"
+                aria-label="참조 이미지 선택"
+              />
+
+              {referencePreview && referenceFile && (
+                <div className="reference-module">
+                  <div className="reference-thumb-wrap">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={referencePreview} alt="첨부된 참조 이미지" className="reference-thumb" />
+                    <span className="reference-corner" aria-hidden="true" />
+                  </div>
+                  <div className="reference-meta">
+                    <span className="reference-mode">REFERENCE // IMAGE EDIT</span>
+                    <strong>{referenceFile.name}</strong>
+                    <small>{(referenceFile.size / 1024 / 1024).toFixed(2)} MB · FLUX.2</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="reference-remove"
+                    onClick={removeReferenceImage}
+                    disabled={generating}
+                    aria-label="참조 이미지 제거"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                </div>
+              )}
+
+              <div className="prompt-row">
+                <button
+                  type="button"
+                  className="attach-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={generating}
+                  title="참조 이미지 첨부"
+                  aria-label="참조 이미지 첨부"
+                >
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                <textarea
+                  ref={textareaRef}
+                  placeholder={referenceFile
+                    ? '첨부한 이미지를 어떻게 바꿀지 설명하세요...'
+                    : '원하는 이미지를 설명하거나 이미지를 드래그하세요...'}
+                  value={promptText}
+                  onChange={(e) => setPromptText(e.target.value)}
+                  onKeyDown={handleKey}
+                  rows={2}
+                  disabled={generating}
+                  autoFocus
+                  style={{
+                    flex: 1,
+                    background: 'transparent',
+                    outline: 'none',
+                    resize: 'none',
+                    border: 'none',
+                    color: 'var(--text-primary)',
+                    fontFamily: 'var(--font-body)',
+                    maxHeight: '120px',
+                    padding: '0.5rem 0.25rem',
+                    fontSize: '0.95rem',
+                    lineHeight: 1.5,
+                  }}
+                />
+                <UsageBadge />
+                <button
+                  onClick={handleGenerate}
+                  disabled={generating || !promptText.trim()}
+                  className="btn-primary send-btn"
+                  aria-label={referenceFile ? '이미지 편집' : '이미지 생성'}
+                >
+                  {generating ? (
+                    <Spinner />
+                  ) : (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="22" y1="2" x2="11" y2="13" />
+                      <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+
+              {dragActive && (
+                <div className="drop-overlay" aria-hidden="true">
+                  <span>DROP REFERENCE IMAGE</span>
+                  <small>JPEG · PNG · WEBP / MAX 8MB</small>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <style jsx global>{`
+        @media (min-width: 1024px) {
+          .generate-main {
+            padding-left: 336px !important;
+            padding-right: 40px !important;
+          }
+          .prompt-bar {
+            left: 312px !important;
+          }
+        }
+
+        @media (max-width: 1023px) {
+          .prompt-bar {
+            left: 0 !important;
+          }
+        }
+
+        .hamburger-btn {
+          display: none;
+          position: fixed;
+          top: 88px;
+          left: 1rem;
+          z-index: 20;
+          width: 40px;
+          height: 40px;
+          border-radius: 10px;
+          background: rgba(10, 8, 20, 0.7);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
+          border: 1px solid var(--border-subtle);
+          color: var(--text-primary);
+          cursor: pointer;
+          align-items: center;
+          justify-content: center;
+        }
+
+        @media (max-width: 1023px) {
+          .hamburger-btn { display: flex; }
+        }
+
+        .hamburger-btn:hover { background: var(--bg-hover); }
+
+        .result-box {
+          border: 1px solid rgba(139, 92, 246, 0.25) !important;
+          will-change: box-shadow;
+        }
+
+        .result-box-empty {
+          box-shadow:
+            0 0 24px rgba(139, 92, 246, 0.15),
+            0 0 60px rgba(139, 92, 246, 0.07),
+            inset 0 0 30px rgba(139, 92, 246, 0.05);
+        }
+
+        .result-box-generating {
+          border-color: rgba(167, 139, 250, 0.5) !important;
+          animation: resultBoxPulse 1.8s ease-in-out infinite;
+        }
+
+        @keyframes resultBoxPulse {
+          0%, 100% {
+            box-shadow:
+              0 0 24px rgba(139, 92, 246, 0.3),
+              0 0 50px rgba(139, 92, 246, 0.15),
+              inset 0 0 30px rgba(139, 92, 246, 0.08);
+          }
+          50% {
+            box-shadow:
+              0 0 40px rgba(167, 139, 250, 0.55),
+              0 0 100px rgba(139, 92, 246, 0.3),
+              inset 0 0 40px rgba(167, 139, 250, 0.18);
+          }
+        }
+
+        .result-box-result {
+          border-color: rgba(167, 139, 250, 0.35) !important;
+          box-shadow:
+            0 0 20px rgba(139, 92, 246, 0.18),
+            0 0 50px rgba(139, 92, 246, 0.08),
+            0 0 80px rgba(0, 255, 106, 0.075);
+        }
+
+        .prompt-card {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          gap: 0.6rem;
+          padding: 0.7rem;
+          overflow: hidden;
+          border-color: rgba(139, 92, 246, 0.25) !important;
+          box-shadow:
+            0 0 24px rgba(139, 92, 246, 0.15),
+            0 0 60px rgba(139, 92, 246, 0.07),
+            inset 0 0 30px rgba(139, 92, 246, 0.05);
+        }
+
+        .prompt-card.drag-active {
+          border-color: rgba(0, 255, 106, 0.75) !important;
+          box-shadow: 0 0 28px rgba(0, 255, 106, 0.2), inset 0 0 36px rgba(0, 255, 106, 0.08);
+        }
+
+        .prompt-row {
+          display: flex;
+          align-items: flex-end;
+          gap: 0.65rem;
+          width: 100%;
+        }
+
+        .reference-file-input { display: none; }
+
+        .attach-btn,
+        .reference-remove {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex: 0 0 auto;
+          border: 1px solid rgba(0, 255, 106, 0.3);
+          background: rgba(3, 20, 18, 0.7);
+          color: var(--accent-green-glow);
+          cursor: pointer;
+          transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+        }
+
+        .attach-btn {
+          width: 40px;
+          height: 40px;
+          margin: 0 0 0.16rem 0.05rem;
+          clip-path: polygon(0 8px, 8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+        }
+
+        .attach-btn:hover:not(:disabled),
+        .reference-remove:hover:not(:disabled) {
+          border-color: var(--accent-green);
+          background: rgba(0, 255, 106, 0.11);
+          transform: translateY(-1px);
+        }
+
+        .attach-btn:focus-visible,
+        .reference-remove:focus-visible {
+          outline: 2px solid var(--accent-green);
+          outline-offset: 2px;
+        }
+
+        .attach-btn:disabled,
+        .reference-remove:disabled {
+          cursor: not-allowed;
+          opacity: 0.45;
+        }
+
+        .reference-module {
+          position: relative;
+          display: grid;
+          grid-template-columns: 64px minmax(0, 1fr) 30px;
+          align-items: center;
+          gap: 0.75rem;
+          width: min(480px, calc(100% - 0.3rem));
+          padding: 0.55rem 0.6rem;
+          border: 1px solid rgba(0, 255, 106, 0.34);
+          background: linear-gradient(90deg, rgba(0, 255, 106, 0.07), transparent 45%), rgba(5, 10, 22, 0.88);
+          clip-path: polygon(0 10px, 10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+        }
+
+        .reference-module::before {
+          content: '';
+          position: absolute;
+          top: 0;
+          left: 10px;
+          width: 84px;
+          height: 2px;
+          background: linear-gradient(90deg, var(--accent-green), transparent);
+        }
+
+        .reference-thumb-wrap {
+          position: relative;
+          width: 64px;
+          height: 54px;
+          overflow: hidden;
+          border: 1px solid rgba(167, 139, 250, 0.42);
+          background: #050711;
+        }
+
+        .reference-thumb {
+          width: 100%;
+          height: 100%;
+          display: block;
+          object-fit: cover;
+        }
+
+        .reference-corner {
+          position: absolute;
+          right: 0;
+          bottom: 0;
+          width: 12px;
+          height: 12px;
+          border-right: 2px solid var(--accent-green);
+          border-bottom: 2px solid var(--accent-green);
+        }
+
+        .reference-meta {
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          gap: 0.18rem;
+        }
+
+        .reference-meta strong {
+          overflow: hidden;
+          color: var(--text-primary);
+          font-family: var(--font-body);
+          font-size: 0.78rem;
+          font-weight: 600;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .reference-meta small {
+          color: var(--text-muted);
+          font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+          font-size: 0.62rem;
+          letter-spacing: 0.04em;
+        }
+
+        .reference-mode {
+          color: var(--accent-green-glow);
+          font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+          font-size: 0.59rem;
+          letter-spacing: 0.11em;
+        }
+
+        .reference-remove {
+          width: 28px;
+          height: 28px;
+          border-color: rgba(248, 113, 113, 0.28);
+          background: rgba(30, 8, 16, 0.7);
+          color: #fca5a5;
+        }
+
+        .send-btn {
+          flex-shrink: 0;
+          min-width: 50px;
+          height: 42px;
+          padding: 0.6rem 1rem !important;
+        }
+
+        .drop-overlay {
+          position: absolute;
+          inset: 0;
+          z-index: 5;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 0.25rem;
+          border: 1px solid var(--accent-green);
+          background: linear-gradient(rgba(0, 255, 106, 0.055) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 255, 106, 0.055) 1px, transparent 1px), rgba(3, 9, 18, 0.96);
+          background-size: 18px 18px;
+          color: var(--accent-green-glow);
+          pointer-events: none;
+        }
+
+        .drop-overlay span {
+          font-family: var(--font-audiowide), Audiowide, sans-serif;
+          font-size: 0.78rem;
+          letter-spacing: 0.12em;
+        }
+
+        .drop-overlay small {
+          color: var(--text-muted);
+          font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+          font-size: 0.58rem;
+          letter-spacing: 0.08em;
+        }
+
+        @media (max-width: 640px) {
+          .prompt-row { gap: 0.4rem; }
+          .reference-module {
+            grid-template-columns: 54px minmax(0, 1fr) 28px;
+            width: 100%;
+          }
+          .reference-thumb-wrap {
+            width: 54px;
+            height: 48px;
+          }
+          .tech-status-badge { display: none !important; }
+        }
+      `}</style>
+    </>
+  );
+}
+
+function UsageBadge() {
+  const [usage, setUsage] = useState<{ dailyCount: number; dailyLimit: number; isAdmin: boolean } | null>(null);
+
+  useEffect(() => {
+    const fetchUsage = () => {
+      fetch('/api/auth/me')
+        .then((r) => r.json())
+        .then((d) => { if (d.usage) setUsage(d.usage); })
+        .catch(() => {});
+    };
+    fetchUsage();
+    const handler = () => fetchUsage();
+    window.addEventListener('user:refresh', handler);
+    return () => window.removeEventListener('user:refresh', handler);
+  }, []);
+
+  if (!usage) return null;
+
+  const text = usage.isAdmin ? '∞' : `${usage.dailyCount} / ${usage.dailyLimit}`;
+  const reachedLimit = !usage.isAdmin && usage.dailyCount >= usage.dailyLimit;
+
+  return (
+    <div
+      className="tech-status-badge"
+      title="오늘의 일일 한도"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '0.35rem',
+        padding: '0.5rem 0.75rem',
+        borderRadius: '8px',
+        background: reachedLimit ? 'rgba(248, 113, 113, 0.1)' : 'rgba(139, 92, 246, 0.1)',
+        border: `1px solid ${reachedLimit ? 'rgba(248, 113, 113, 0.3)' : 'rgba(139, 92, 246, 0.2)'}`,
+        fontSize: '0.85rem',
+        color: reachedLimit ? '#fca5a5' : 'var(--accent-violet-glow)',
+        flexShrink: 0,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <circle cx="12" cy="12" r="10" />
+        <polyline points="12 6 12 12 16 14" />
+      </svg>
+      {text}
+    </div>
+  );
+}
+
+function EmptyState() {
+  return (
+    <div style={{ textAlign: 'center', padding: '0 1.5rem' }}>
+      <div style={{ fontSize: '4rem', marginBottom: '1rem', opacity: 0.3, color: 'var(--accent-violet-glow)' }}>◈</div>
+      <p style={{ fontFamily: 'var(--font-audiowide), Audiowide, sans-serif', fontSize: '1.125rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>READY TO CREATE</p>
+      <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>프롬프트를 입력하고 우주에서 이미지를 가져오세요</p>
+    </div>
+  );
+}
+
+function GeneratingIndicator() {
+  return (
+    <div style={{ textAlign: 'center', padding: '0 1.5rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+        <span className="dot" style={{ animationDelay: '0s' }} />
+        <span className="dot" style={{ animationDelay: '0.15s' }} />
+        <span className="dot" style={{ animationDelay: '0.3s' }} />
+      </div>
+      <p style={{ fontFamily: 'var(--font-audiowide), Audiowide, sans-serif', color: 'var(--accent-violet-glow)' }}>GENERATING...</p>
+      <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-muted)' }}>잠시만 기다려주세요</p>
+      <style jsx>{`
+        .dot {
+          width: 12px; height: 12px; border-radius: 50%;
+          background: var(--accent-violet);
+          box-shadow: 0 0 12px var(--accent-violet-glow);
+          animation: pulse 1.2s infinite ease-in-out;
+        }
+        @keyframes pulse {
+          0%, 100% { transform: scale(0.6); opacity: 0.5; }
+          50% { transform: scale(1.2); opacity: 1; }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+function ImageDisplay({ images }: { images: string[] }) {
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      {images.map((url, i) => (
+        <div key={i} style={{ position: 'relative', width: '100%', height: '100%' }} className="group">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url} alt={`생성된 이미지 ${i + 1}`}
+            style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+
+          {/* AI 생성 라벨 — 한국 AI 기본법 라벨링 의무 */}
+          <div style={{
+            position: 'absolute', top: '1rem', left: '1rem',
+            padding: '0.4rem 0.7rem', borderRadius: '8px',
+            background: 'rgba(10, 8, 20, 0.8)', backdropFilter: 'blur(8px)',
+            fontSize: '0.75rem', color: 'var(--accent-violet-glow)',
+            border: '1px solid rgba(167, 139, 250, 0.3)',
+            fontWeight: 600, letterSpacing: '0.02em',
+            display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
+          }}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+            AI로 생성됨
+          </div>
+
+          <a href={url} download={`fluction-${Date.now()}.png`}
+            className="btn-ghost"
+            style={{
+              position: 'absolute', top: '1rem', right: '1rem',
+              background: 'rgba(10, 8, 20, 0.8)', backdropFilter: 'blur(8px)',
+              display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+              textDecoration: 'none',
+            }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            다운로드
+          </a>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2.5" strokeLinecap="round"
+      style={{ animation: 'spin 0.8s linear infinite' }}>
+      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+    </svg>
+  );
+}

@@ -1,0 +1,142 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name 218.154.196.81 fluction.218-154-196-81.nip.io;
+
+    return 301 https://web-server.tail3bc5b7.ts.net$request_uri;
+}
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    # 요청 전체/Next.js upstream 지연을 접근 로그에서 바로 분리한다.
+    access_log /var/log/nginx/access.log fluction_timing;
+
+    # ─── 보안 헤더 ───
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+
+    server_tokens off;
+    client_max_body_size 1m;
+
+    # ─── Path traversal 차단 ───
+    if ($request_uri ~* "(\.\.|%2e%2e|%2E%2E|\.%2e|%2e\.)") {
+        return 403;
+    }
+
+    # ─── 의심 User-Agent 차단 ───
+    if ($http_user_agent ~* "(zgrab|nikto|sqlmap|nmap|masscan|nessus|netsparker|acunetix|whatweb|wpscan|hydra|libwww-perl|curl/7\.)") {
+        return 403;
+    }
+    if ($http_user_agent = "") {
+        return 403;
+    }
+
+    # ─── 악성 요청 패턴 차단 ───
+    location ~* "(cgi-bin|\.env|wp-login|wp-admin|wp-signup|phpmyadmin|\.git/|\.svn/|admin\.php|xmlrpc\.php|\.bak$|\.swp$|\.old$|\.sql$)" {
+        deny all;
+        return 404;
+    }
+
+    # ─── 정적 자산 캐시 ───
+    location /_next/static {
+        proxy_pass http://localhost:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # ─── Auth API ───
+    location ~ ^/api/auth/(login|register|check-username) {
+        limit_req zone=auth_zone burst=5 nodelay;
+        limit_req_status 429;
+        proxy_pass http://localhost:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # ─── Generate API ───
+    location /api/generate {
+        limit_req zone=generate_zone burst=3 nodelay;
+        limit_req_status 429;
+        proxy_pass http://localhost:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+
+    # ─── 일반 API ───
+    location /api/ {
+        limit_req zone=api_zone burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://localhost:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # ─── 관리자 세션으로 보호된 Grafana ───
+    location = /_grafana_auth {
+        internal;
+        proxy_pass http://localhost:3000/api/admin/grafana-auth;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header X-Original-URI $request_uri;
+    }
+
+    location = /admin/grafana {
+        return 308 /admin/grafana/;
+    }
+
+    location ^~ /admin/grafana/ {
+        auth_request /_grafana_auth;
+        auth_request_set $grafana_user $upstream_http_x_grafana_user;
+
+        proxy_pass http://172.141.0.210:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-WEBAUTH-USER $grafana_user;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Prefix /admin/grafana;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_hide_header Set-Cookie;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+
+    # ─── 일반 페이지 ───
+    location / {
+        limit_req zone=general_zone burst=20 nodelay;
+        limit_req_status 429;
+        proxy_pass http://localhost:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+}
