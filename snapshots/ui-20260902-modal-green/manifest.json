@@ -1,0 +1,32 @@
+{
+  "name": "ui-20260902-modal-green",
+  "source": "/home/ubuntu/deploy-backups/ui-20260902-modal-green",
+  "mtime": 1788337955.6942823,
+  "kind": "partial-backup",
+  "build_id": null,
+  "files": {
+    "mypage-page.tsx": {
+      "sha256": "8469bfe6bd89bf85ef6435305ffde06511993068187e1aa0410b9d37190cf074",
+      "size": 18720,
+      "mode": "0o664"
+    },
+    "globals.css": {
+      "sha256": "879d4890144871b4161ed340d0c34092cdeae3f1bec2948fd80022a7cd1a2b9a",
+      "size": 10049,
+      "mode": "0o664"
+    },
+    "GenerationPanel.tsx": {
+      "sha256": "06b5d98fa706a56a4e449796e9e7be563e95960c8da22d464c752a0db151a3b4",
+      "size": 14629,
+      "mode": "0o664"
+    },
+    "home-page.tsx": {
+      "sha256": "f05a2e6bbef19eb1bf49523337ddb133b2f21836d8921aa08c20e16470d872d6",
+      "size": 30177,
+      "mode": "0o644"
+    }
+  },
+  "excluded": [],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
