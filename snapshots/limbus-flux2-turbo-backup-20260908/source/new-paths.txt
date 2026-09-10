@@ -1,0 +1,4 @@
+lib/generation-profile.ts
+lib/generation-profile-server.ts
+app/api/generate/config/route.ts
+scripts/test-flux2-profiles.ts

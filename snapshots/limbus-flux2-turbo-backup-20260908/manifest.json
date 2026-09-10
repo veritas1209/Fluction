@@ -1,0 +1,68 @@
+{
+  "name": "limbus-flux2-turbo-backup-20260908",
+  "source": "/home/ubuntu/limbus-flux2-turbo-backup-20260908",
+  "mtime": 1788838823.6146238,
+  "kind": "partial-backup",
+  "build_id": "BOtsv1LBft2EJr_MWlRwQ",
+  "files": {
+    "new-paths.txt": {
+      "sha256": "cef74a220c2fe1fd89725c98fbe30b1c92303e19845b43459c673c50b97d2352",
+      "size": 123,
+      "mode": "0o664"
+    },
+    "predeploy-hashes.txt": {
+      "sha256": "387d84dec3070c7e39c5d0e8bea425d6341f8a7dbfa07f83b35ff545537256de",
+      "size": 438,
+      "mode": "0o664"
+    },
+    "source/package.json": {
+      "sha256": "34b97d59b5e96544cbb1ae4c40850692fa39223512f16de19bc8ade86e8420b9",
+      "size": 961,
+      "mode": "0o664"
+    },
+    "source/lib/workflow.ts": {
+      "sha256": "50c0b83bd3967b0f52112e5dbc148ac6eba71e4c6e215e650bab32ae12a1b019",
+      "size": 6754,
+      "mode": "0o775"
+    },
+    "source/components/GenerationPanel.tsx": {
+      "sha256": "6b2b221ba0d42ec882e865de8780325258043372b4e2b3b4a920735d6e23a2c1",
+      "size": 14625,
+      "mode": "0o664"
+    },
+    "source/app/generate/page.tsx": {
+      "sha256": "5a6c0eed49b0364d9427319c72d98fbd471752fad2b4ab4ed1a0bf74b8a3afcb",
+      "size": 34446,
+      "mode": "0o775"
+    },
+    "source/app/api/generate/route.ts": {
+      "sha256": "cfb2bc38d98847a4b506c3a4a00fba12db8070f947b6a9ee75f969d2bc7572ca",
+      "size": 15464,
+      "mode": "0o775"
+    }
+  },
+  "excluded": [
+    {
+      "path": ".next",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "verified-home.html",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "verified-config.json",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "verified-negative-generate.json",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "env-note.txt",
+      "reason": "conservative-private-retention"
+    }
+  ],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
