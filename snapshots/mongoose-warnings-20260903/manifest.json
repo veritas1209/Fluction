@@ -1,0 +1,37 @@
+{
+  "name": "mongoose-warnings-20260903",
+  "source": "/home/ubuntu/deploy-backups/mongoose-warnings-20260903",
+  "mtime": 1788397858.1243947,
+  "kind": "partial-backup",
+  "build_id": null,
+  "files": {
+    "users-id-route.ts": {
+      "sha256": "1429ba495884962bccfb7ad52e75bdd22641e8deb9ea9f073621e37ffc692685",
+      "size": 3807,
+      "mode": "0o664"
+    },
+    "moderation-route.ts": {
+      "sha256": "2b631c6947abfe1768e478aa395c315cf17ef4119d6e5e993cddd0e9df3b06b8",
+      "size": 4561,
+      "mode": "0o664"
+    },
+    "moderation.ts": {
+      "sha256": "0562887e99e6586005f94d7f3e42a46804877d193fbf9701fe877070fffbf0a3",
+      "size": 12453,
+      "mode": "0o644"
+    },
+    "alerts-route.ts": {
+      "sha256": "0a2366879b4da16e5fd8d25e31a0d30a9ee51d110319243ac2fbe44a290cc992",
+      "size": 2373,
+      "mode": "0o664"
+    },
+    "Generation.ts": {
+      "sha256": "dee13a5c371dfc5c633e37c6fab641a30cad8451bfa3e88dd553fa03b5ba7107",
+      "size": 1530,
+      "mode": "0o664"
+    }
+  },
+  "excluded": [],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
