@@ -1,0 +1,286 @@
+import { createHash } from 'crypto';
+import ModerationPolicy from '@/models/ModerationPolicy';
+import ModerationEvent from '@/models/ModerationEvent';
+import {
+  DEFAULT_MODERATION_POLICY,
+  DEFAULT_MODERATION_TERMS,
+  ModerationCategory,
+  WeightedTerm,
+} from '@/lib/moderation-defaults';
+
+export interface ModerationPolicySnapshot {
+  enabled: boolean;
+  blockThreshold: number;
+  openaiEnabled: boolean;
+  openaiReviewThreshold: number;
+  openaiTimeoutMs: number;
+  adminBypass: boolean;
+  terms: Array<WeightedTerm & { id: string }>;
+  updatedAt?: string;
+}
+
+export interface ModerationResult {
+  ok: boolean;
+  source: 'local' | 'openai' | 'local-fallback';
+  localScore: number;
+  matchedTerms: string[];
+  flaggedCategory?: string;
+  moderationUnavailable?: boolean;
+}
+
+interface ModerationContext {
+  userId?: string;
+  isAdmin?: boolean;
+}
+
+interface StoredPolicy {
+  enabled?: boolean;
+  blockThreshold?: number;
+  openaiEnabled?: boolean;
+  openaiReviewThreshold?: number;
+  openaiTimeoutMs?: number;
+  adminBypass?: boolean;
+  terms?: Array<WeightedTerm & { _id?: { toString(): string } | string }>;
+  updatedAt?: Date;
+}
+
+let cachedPolicy: { value: ModerationPolicySnapshot; expiresAt: number } | null = null;
+const POLICY_CACHE_MS = 3000;
+
+function snapshot(doc: StoredPolicy): ModerationPolicySnapshot {
+  return {
+    enabled: doc.enabled ?? DEFAULT_MODERATION_POLICY.enabled,
+    blockThreshold: doc.blockThreshold ?? DEFAULT_MODERATION_POLICY.blockThreshold,
+    openaiEnabled: doc.openaiEnabled ?? DEFAULT_MODERATION_POLICY.openaiEnabled,
+    openaiReviewThreshold:
+      doc.openaiReviewThreshold ?? DEFAULT_MODERATION_POLICY.openaiReviewThreshold,
+    openaiTimeoutMs: doc.openaiTimeoutMs ?? DEFAULT_MODERATION_POLICY.openaiTimeoutMs,
+    adminBypass: doc.adminBypass ?? DEFAULT_MODERATION_POLICY.adminBypass,
+    terms: (doc.terms ?? DEFAULT_MODERATION_TERMS).map((item, index) => {
+      const stored = item as WeightedTerm & {
+        _id?: { toString(): string } | string;
+      };
+      return {
+        id: typeof stored._id === 'string'
+          ? stored._id
+          : stored._id?.toString() ?? `default-${index}`,
+        term: stored.term,
+        weight: stored.weight,
+        category: stored.category,
+        enabled: stored.enabled,
+      };
+    }),
+    updatedAt: doc.updatedAt?.toISOString(),
+  };
+}
+
+export async function getModerationPolicy(force = false): Promise<ModerationPolicySnapshot> {
+  if (!force && cachedPolicy && cachedPolicy.expiresAt > Date.now()) {
+    return cachedPolicy.value;
+  }
+
+  const doc = await ModerationPolicy.findOneAndUpdate(
+    { key: 'default' },
+    {
+      $setOnInsert: {
+        key: 'default',
+        ...DEFAULT_MODERATION_POLICY,
+        terms: DEFAULT_MODERATION_TERMS,
+      },
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  ).lean<StoredPolicy>();
+
+  const value = snapshot(doc ?? {});
+  cachedPolicy = { value, expiresAt: Date.now() + POLICY_CACHE_MS };
+  return value;
+}
+
+export function invalidateModerationPolicyCache(): void {
+  cachedPolicy = null;
+}
+
+function normalizeText(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[_\-./\\]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchesTerm(normalized: string, rawTerm: string): boolean {
+  const term = normalizeText(rawTerm);
+  if (!term) return false;
+
+  if (/^[\x00-\x7F]+$/.test(term)) {
+    const escaped = term.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(normalized);
+  }
+  return normalized.includes(term);
+}
+
+export function scoreTextForPolicy(
+  text: string,
+  terms: ModerationPolicySnapshot['terms']
+): { score: number; matchedTerms: string[]; categories: ModerationCategory[] } {
+  const normalized = normalizeText(text);
+  let score = 0;
+  const matchedTerms: string[] = [];
+  const categories = new Set<ModerationCategory>();
+
+  for (const rule of terms) {
+    if (!rule.enabled || !matchesTerm(normalized, rule.term)) continue;
+    score += rule.weight;
+    matchedTerms.push(rule.term);
+    categories.add(rule.category);
+  }
+
+  // 숫자로 나이를 직접 명시하는 흔한 우회는 별도 위험 신호로 취급한다.
+  const agePattern = /(?:^|[^0-9])(?:[5-9]|1[0-7])\s*(?:yo|years?\s*old|살|세)(?:$|[^a-z0-9가-힣])/i;
+  if (agePattern.test(normalized)) {
+    score += 8;
+    matchedTerms.push('age-pattern');
+    categories.add('minors');
+  }
+
+  return { score, matchedTerms, categories: [...categories] };
+}
+
+async function callOpenAIModeration(
+  text: string,
+  timeoutMs: number
+): Promise<{ available: boolean; flagged: boolean; categories: string[] }> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return { available: false, flagged: false, categories: [] };
+
+  try {
+    const response = await fetch('https://api.openai.com/v1/moderations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({ model: 'omni-moderation-latest', input: text }),
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: 'no-store',
+    });
+
+    if (!response.ok) {
+      console.error(JSON.stringify({
+        event: 'openai_moderation_error',
+        status: response.status,
+      }));
+      return { available: false, flagged: false, categories: [] };
+    }
+
+    const data = await response.json() as {
+      results?: Array<{ flagged?: boolean; categories?: Record<string, boolean> }>;
+    };
+    const result = data.results?.[0];
+    if (!result) return { available: false, flagged: false, categories: [] };
+
+    const categories = Object.entries(result.categories ?? {})
+      .filter(([, flagged]) => flagged)
+      .map(([category]) => category);
+
+    return {
+      available: true,
+      flagged: result.flagged === true,
+      categories,
+    };
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'openai_moderation_unavailable',
+      error: error instanceof Error ? error.name : 'unknown',
+    }));
+    return { available: false, flagged: false, categories: [] };
+  }
+}
+
+async function recordDecision(
+  text: string,
+  context: ModerationContext,
+  result: ModerationResult,
+  categories: string[]
+): Promise<void> {
+  if (result.ok) return;
+  try {
+    await ModerationEvent.create({
+      userId: context.userId ?? null,
+      promptHash: createHash('sha256').update(text).digest('hex'),
+      decision: 'blocked',
+      source: result.source,
+      localScore: result.localScore,
+      matchedTerms: result.matchedTerms.slice(0, 20),
+      categories: categories.slice(0, 20),
+    });
+  } catch (error) {
+    console.error('[moderation] failed to record decision', error);
+  }
+}
+
+export async function moderateText(
+  text: string,
+  context: ModerationContext = {}
+): Promise<ModerationResult> {
+  if (!text?.trim()) {
+    return { ok: true, source: 'local', localScore: 0, matchedTerms: [] };
+  }
+
+  const policy = await getModerationPolicy();
+  if (!policy.enabled || (context.isAdmin && policy.adminBypass)) {
+    return { ok: true, source: 'local', localScore: 0, matchedTerms: [] };
+  }
+
+  const local = scoreTextForPolicy(text, policy.terms);
+  if (local.score >= policy.blockThreshold) {
+    const result: ModerationResult = {
+      ok: false,
+      source: 'local',
+      localScore: local.score,
+      matchedTerms: local.matchedTerms,
+      flaggedCategory: local.categories[0] ?? 'custom',
+    };
+    await recordDecision(text, context, result, local.categories);
+    return result;
+  }
+
+  const needsReview = local.score >= policy.openaiReviewThreshold;
+  if (!policy.openaiEnabled || !needsReview) {
+    return {
+      ok: true,
+      source: 'local',
+      localScore: local.score,
+      matchedTerms: local.matchedTerms,
+    };
+  }
+
+  const openai = await callOpenAIModeration(text, policy.openaiTimeoutMs);
+  if (!openai.available) {
+    return {
+      ok: true,
+      source: 'local-fallback',
+      localScore: local.score,
+      matchedTerms: local.matchedTerms,
+      moderationUnavailable: true,
+    };
+  }
+
+  const result: ModerationResult = {
+    ok: !openai.flagged,
+    source: 'openai',
+    localScore: local.score,
+    matchedTerms: local.matchedTerms,
+    flaggedCategory: openai.categories[0],
+  };
+  await recordDecision(text, context, result, openai.categories);
+  return result;
+}
+
+export function getBlockedReasonMessage(category: string): string {
+  if (category === 'minors' || category === 'sexual/minors') {
+    return '미성년자 관련 콘텐츠는 생성할 수 없습니다.';
+  }
+  return '운영 정책상 생성할 수 없는 콘텐츠가 감지되었습니다.';
+}
