@@ -1,0 +1,26 @@
+{
+  "name": "limbus-gallery-backup-20260907",
+  "source": "/home/ubuntu/limbus-gallery-backup-20260907",
+  "mtime": 1788768694.4383042,
+  "kind": "partial-backup",
+  "build_id": "RSP78XMXp7JnA08LBe30K",
+  "files": {
+    "page.tsx": {
+      "sha256": "6f4824c2a38e9a52191ff5586e4a83621edf8431cee24a934dc9f641a8827a3c",
+      "size": 30849,
+      "mode": "0o644"
+    }
+  },
+  "excluded": [
+    {
+      "path": ".next",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "verified-home.html",
+      "reason": "runtime/private/generated/or-link"
+    }
+  ],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
