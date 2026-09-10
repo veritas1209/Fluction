@@ -1,0 +1,26 @@
+{
+  "name": "limbus-ring-backup-20260907",
+  "source": "/home/ubuntu/limbus-ring-backup-20260907",
+  "mtime": 1788770135.995533,
+  "kind": "partial-backup",
+  "build_id": "r0McxW_sI7OjDqQKGCUtK",
+  "files": {
+    "SpaceGallery.tsx": {
+      "sha256": "bcc2ae2905c7d9bff94f8748f626bf808fcd1d34057292fe8fa801c4d8513192",
+      "size": 11268,
+      "mode": "0o775"
+    }
+  },
+  "excluded": [
+    {
+      "path": ".next",
+      "reason": "runtime/private/generated/or-link"
+    },
+    {
+      "path": "verified-home.html",
+      "reason": "runtime/private/generated/or-link"
+    }
+  ],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
