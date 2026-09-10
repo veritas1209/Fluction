@@ -1,0 +1,32 @@
+{
+  "name": "sphere-gpu-20260902",
+  "source": "/home/ubuntu/deploy-backups/sphere-gpu-20260902",
+  "mtime": 1788339860.2752576,
+  "kind": "partial-backup",
+  "build_id": null,
+  "files": {
+    "package.json": {
+      "sha256": "6a88ab0d597923d0d884eb7788efda9f9b8c3d669fab5ca689852bfd0559ef56",
+      "size": 888,
+      "mode": "0o664"
+    },
+    "FluctionSphere.tsx": {
+      "sha256": "be8e67375bffe917a29033c90c42c24fc9f6b15e57d13ab784c73963591a91ae",
+      "size": 18220,
+      "mode": "0o644"
+    },
+    "next.config.ts": {
+      "sha256": "614bce25b089c3f19b1e17a6346c74b858034040154c6621e7d35303004767cc",
+      "size": 133,
+      "mode": "0o664"
+    },
+    "layout.tsx": {
+      "sha256": "e8fc50fd78d72f0be2754a25d18d4f8db3a0109c10935378c5250bda05a29606",
+      "size": 609,
+      "mode": "0o664"
+    }
+  },
+  "excluded": [],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
