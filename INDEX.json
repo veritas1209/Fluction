@@ -1,0 +1,200 @@
+[
+  {
+    "name": "limbus.predeploy-20260901155945",
+    "commit": "f8fb9bd333c3fbbe79406855457924bb09096a42",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus.pre-grafana-20260901",
+    "commit": "5ba9e2997a34ccdeaad3ef113b10287bdfa2cbe1",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "fluction-ui-backup-20260902-1515",
+    "commit": "e2e3deea8470fe03d6f90ca74f52bc8667d65494",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "ui-20260902-design-pass",
+    "commit": "998692948fc9c33933e3bb98fe10de6f1278a706",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "ui-20260902-all-pages",
+    "commit": "1e455d24ecd09a0b6f72fc16a1d0ae55efa09e70",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "ui-20260902-modal-green",
+    "commit": "004abab65c383e0811b2a0b97038ad512f0407d3",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "sphere-gpu-20260902",
+    "commit": "66e87f2c3141bc47dfee5940712521da5e11af62",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "sphere-gpu-v2-20260903",
+    "commit": "3d4015cc3282a82a53b968856d87595a5d8180bd",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "panel-line-20260903",
+    "commit": "7f546fd0e730122ad5935fea2978733169121a46",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "explore-link-20260903",
+    "commit": "ca7d13e6737325a69ed737664f0fd523c8ce4cdf",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "mongoose-warnings-20260903",
+    "commit": "9d6ba2c5ced372c86a50b2dd426762cfc464eb47",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus-build-img2img-20260903",
+    "commit": "7c0c0dd22a4edb621af97db8aa252037222167a7",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-build-clipboard-20260903",
+    "commit": "030e490b1aecb980ad311e9d7875474bbc809821",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-build-og-20260903",
+    "commit": "b9f1ee68ee5df1636225eabd4464072b7e9dccc1",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-build-gallery-20260907",
+    "commit": "8b30be3c0f38906129ff57920d2365f1aee8b6e3",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-gallery-backup-20260907",
+    "commit": "a5e66aece4e5a03eda9154b9b9abfe21beebb1bd",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus-build-ring-20260907",
+    "commit": "b424ed4794b7093f0bcb122dfe8519772e37d676",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-ring-backup-20260907",
+    "commit": "f2c68dd4d13a270e838b6158d60acb67e86d899b",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus-build-gallery-scale-20260907",
+    "commit": "5bb19061e5fb996242ffa5772f273dab8a19de8f",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-gallery-scale-backup-20260907",
+    "commit": "c5d7901d8d113455a079ccc8e865890d651f07aa",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus-build-mobile-loading-20260907",
+    "commit": "29b5a3e55046d04870aa893c8a0ef8fb5c956a09",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-mobile-loading-backup-20260907",
+    "commit": "6d325ce2d72eed17a79bf9423b1640df0183bb11",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus-before-credits-20260908",
+    "commit": "43ebe5f4a17d85a941b7baf94d0f459e615a687e",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-build-flux2-turbo-20260908-v2",
+    "commit": "5e5eed0034ab98965e98b3732083ad604f66107a",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-flux2-turbo-backup-20260908",
+    "commit": "2f3287e045bf8604469116c28891f5b8aca404a0",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus-before-ui-credits-20260908",
+    "commit": "9793a326fa991680a1e7d8795655b4c9c6255254",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-before-ui-credits-20260909",
+    "commit": "46622fbc7147e495e0dfebe6bf356b30e7f6c9f8",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-ui-credits-20260909.incomplete-baseline",
+    "commit": "b0ac0946f9936122de28b8fec490149905042c7e",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-before-credit-page-20260909",
+    "commit": "45996c701817e4bc567f7c5b9dc2837dc01e38ad",
+    "kind": "full-source",
+    "preserve_on_server": false
+  },
+  {
+    "name": "limbus-before-moderation-category-20260909",
+    "commit": "0f4ef79be11efe2c9bc71ac7c0fe53b83e5f6941",
+    "kind": "full-source",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus-moderation-category-20260909-aborted-empty",
+    "commit": "934fc8774082acd0a9075cc6aa33a135cc1d1b64",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus-backups",
+    "commit": "cd3f9002b2243d65bc77156299f62eff0ca3c796",
+    "kind": "partial-backup",
+    "preserve_on_server": true
+  },
+  {
+    "name": "limbus",
+    "commit": "e35b2266eb35a2f4f695d8cc311b4ea4b3f7a71b",
+    "kind": "full-source",
+    "preserve_on_server": true
+  }
+]
