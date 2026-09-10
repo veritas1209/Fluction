@@ -1,0 +1,17 @@
+{
+  "name": "panel-line-20260903",
+  "source": "/home/ubuntu/deploy-backups/panel-line-20260903",
+  "mtime": 1788394951.4748785,
+  "kind": "partial-backup",
+  "build_id": null,
+  "files": {
+    "globals.css": {
+      "sha256": "a8b0ed8b00738686d4338ed5a078a0a67c0191c6ebb4aba57e30e1e4783f473f",
+      "size": 10041,
+      "mode": "0o664"
+    }
+  },
+  "excluded": [],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
