@@ -1,0 +1,67 @@
+{
+  "name": "ui-20260902-all-pages",
+  "source": "/home/ubuntu/deploy-backups/ui-20260902-all-pages",
+  "mtime": 1788336940.1472454,
+  "kind": "partial-backup",
+  "build_id": null,
+  "files": {
+    "login-page.tsx": {
+      "sha256": "e9854cc8a435ccb2ab026f02da31f7643f9160ad84c1c5cd90f008cfe2116599",
+      "size": 5542,
+      "mode": "0o664"
+    },
+    "history-page.tsx": {
+      "sha256": "94345cf917e0d87b2ea770116f4d3b5f397906e8a892ff3fa1ef160e3afa3372",
+      "size": 12525,
+      "mode": "0o664"
+    },
+    "cosmic.module.css": {
+      "sha256": "14d1204efec6d73baaaf4fff11997201b044799a8252704a7aa1867215eb8cdf",
+      "size": 6791,
+      "mode": "0o664"
+    },
+    "OperationalAlertsPanel.tsx": {
+      "sha256": "2c8f450d74ab7aeb72179837934c33c8d582af2ca01cb70554f6326aae2287dc",
+      "size": 4813,
+      "mode": "0o664"
+    },
+    "globals.css": {
+      "sha256": "4beb1d8e070ff0dae5c12a0bdc83a09e3364b8e00553f4bdfe269ad1236638f0",
+      "size": 5379,
+      "mode": "0o664"
+    },
+    "GenerationPanel.tsx": {
+      "sha256": "459fd4e9b23ca239690c1d3bfa6c377c784b2771c99cfa8f09849e34d5a76248",
+      "size": 13491,
+      "mode": "0o664"
+    },
+    "home-page.tsx": {
+      "sha256": "0135b94e33d26e56def2f5f7dcc459463b83a900ef452311457e45d456480276",
+      "size": 30178,
+      "mode": "0o644"
+    },
+    "admin-page.tsx": {
+      "sha256": "e5d8ff349b686c37e6df3dc1e6eb9a05f54e910b2a68d540ccaa5eebd08e5c57",
+      "size": 20083,
+      "mode": "0o664"
+    },
+    "FluctionSphere.tsx": {
+      "sha256": "7ef4a4413a719e2c970226da348040899ffd7738827589bbeebb6fa6bb51f9bd",
+      "size": 18219,
+      "mode": "0o644"
+    },
+    "generate-page.tsx": {
+      "sha256": "4959566278f08472fa486cf1a4c897bed7a9621a767fc7833ae427b607c69041",
+      "size": 20765,
+      "mode": "0o664"
+    },
+    "UserDropdown.tsx": {
+      "sha256": "bfba69212901762c89ec977cb3aa42900aaa0ef262d6545d89b8d1e080686de4",
+      "size": 10841,
+      "mode": "0o664"
+    }
+  },
+  "excluded": [],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
