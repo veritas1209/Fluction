@@ -1,0 +1,17 @@
+{
+  "name": "explore-link-20260903",
+  "source": "/home/ubuntu/deploy-backups/explore-link-20260903",
+  "mtime": 1788395886.454558,
+  "kind": "partial-backup",
+  "build_id": null,
+  "files": {
+    "page.tsx": {
+      "sha256": "f10c522e39181952638ca886acf1f29023c2c8cf412547231f525df8f5cf23ca",
+      "size": 30150,
+      "mode": "0o644"
+    }
+  },
+  "excluded": [],
+  "preserve_on_server": true,
+  "release_status": "historical-backup"
+}
