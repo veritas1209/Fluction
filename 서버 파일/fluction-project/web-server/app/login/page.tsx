@@ -167,6 +167,16 @@ export default function LoginPage() {
               </button>
             </div>
 
+            <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'center', gap: '0.55rem', fontSize: '0.82rem' }}>
+              <Link href="/recover?mode=id" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>
+                아이디 찾기
+              </Link>
+              <span aria-hidden="true" style={{ color: 'var(--border-subtle)' }}>·</span>
+              <Link href="/recover?mode=password" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>
+                비밀번호 재설정
+              </Link>
+            </div>
+
             <p style={{ marginTop: '2rem', textAlign: 'center', fontSize: '0.9rem', color: 'var(--text-muted)' }}>
               회원이 아니신가요?{' '}
               <Link

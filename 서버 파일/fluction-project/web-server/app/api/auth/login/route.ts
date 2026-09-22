@@ -23,7 +23,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '아이디 또는 비밀번호가 틀렸습니다' }, { status: 401 });
     }
 
-    const token = await signToken({ userId: user._id.toString(), username: user.username });
+    const token = await signToken({
+      userId: user._id.toString(),
+      username: user.username,
+      sessionVersion: user.sessionVersion ?? 0,
+    });
 
     const response = NextResponse.json({ message: '로그인 성공' }, { status: 200 });
     response.cookies.set('session', token, {

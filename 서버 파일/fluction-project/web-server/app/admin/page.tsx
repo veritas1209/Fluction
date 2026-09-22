@@ -3,12 +3,13 @@
 // app/admin/page.tsx
 // 관리자 대시보드 — 통계 + 사용자 목록 + 액션
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import CosmicBackground from '@/components/CosmicBackground';
 import ModerationPolicyPanel from '@/components/admin/ModerationPolicyPanel';
 import OperationalAlertsPanel from '@/components/admin/OperationalAlertsPanel';
+import type { CreditAccountView } from '@/lib/credits';
 
 interface Stats {
   totalUsers: number;
@@ -22,11 +23,10 @@ interface AdminUser {
   username: string;
   email: string | null;
   role: 'user' | 'pro' | 'admin';
-  dailyCount: number;
-  dailyLimit: number;
   totalCount: number;
   inFlight: boolean;
   createdAt: string;
+  account: CreditAccountView | null;
 }
 
 interface Pagination {
@@ -146,6 +146,34 @@ export default function AdminPage() {
     }
   };
 
+  const handleMembership = async (
+    userId: string,
+    action: 'activate' | 'renew' | 'rejoin' | 'revoke',
+    operationId: string
+  ) => {
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/users/${userId}/membership`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, operationId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || '멤버십 변경 실패');
+        return res.status >= 500 || res.status === 408 || res.status === 429 ? 'unknown' as const : 'rejected' as const;
+      }
+      if (data.account) {
+        setSelectedUser((current) => current?.id === userId ? { ...current, account: data.account } : current);
+      }
+      await loadUsers();
+      return 'success' as const;
+    } catch {
+      setError('네트워크 오류 · 같은 작업 ID로 다시 시도할 수 있습니다');
+      return 'unknown' as const;
+    }
+  };
+
   if (authChecking) {
     return (
       <>
@@ -177,11 +205,12 @@ export default function AdminPage() {
           zIndex: 1,
           minHeight: '100vh',
           padding: '100px 1.5rem 4rem',
+          overflowX: 'hidden',
         }}
       >
         <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
           {/* 헤더 */}
-          <div className="tech-page-header" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
+          <div className="tech-page-header" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
             <div>
             <h1
               className="text-glow"
@@ -270,7 +299,8 @@ export default function AdminPage() {
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                     <Th>아이디</Th>
                     <Th>역할</Th>
-                    <Th align="right">오늘 / 한도</Th>
+                    <Th>멤버십</Th>
+                    <Th align="right">사용 가능 C</Th>
                     <Th align="right">누적</Th>
                     <Th>가입일</Th>
                   </tr>
@@ -278,13 +308,13 @@ export default function AdminPage() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                         로딩 중...
                       </td>
                     </tr>
                   ) : users.length === 0 ? (
                     <tr>
-                      <td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                         사용자가 없습니다
                       </td>
                     </tr>
@@ -314,7 +344,8 @@ export default function AdminPage() {
                         <Td>
                           <RoleBadge role={u.role} />
                         </Td>
-                        <Td align="right">{u.dailyCount} / {formatDailyLimit(u.dailyLimit)}</Td>
+                        <Td><MembershipBadge account={u.account} /></Td>
+                        <Td align="right">{u.account?.isAdmin ? '차감 면제' : `${(u.account?.balances.available ?? 0).toLocaleString('ko-KR')} C`}</Td>
                         <Td align="right">{u.totalCount}</Td>
                         <Td>{formatDate(u.createdAt)}</Td>
                       </tr>
@@ -373,6 +404,7 @@ export default function AdminPage() {
             setError('');
           }}
           onUpdate={handleUpdate}
+          onMembership={handleMembership}
           error={error}
         />
       )}
@@ -431,6 +463,28 @@ function RoleBadge({ role }: { role: 'user' | 'pro' | 'admin' }) {
   );
 }
 
+function MembershipBadge({ account }: { account: CreditAccountView | null }) {
+  const label = account?.isAdmin
+    ? 'ADMIN'
+    : account?.membership.active
+      ? 'PRO ACTIVE'
+      : account?.membership.state === 'expired-pro'
+        ? 'PRO EXPIRED'
+        : 'ORDINARY';
+  return (
+    <span style={{
+      display: 'inline-block',
+      padding: '0.15rem 0.45rem',
+      border: `1px solid ${account?.membership.active ? 'rgba(0,255,106,.46)' : 'rgba(148,163,184,.28)'}`,
+      color: account?.membership.active ? 'var(--accent-green-glow)' : 'var(--text-muted)',
+      font: '0.64rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace',
+      whiteSpace: 'nowrap',
+    }}>
+      {label}
+    </span>
+  );
+}
+
 function Th({ children, align = 'left' }: { children: React.ReactNode; align?: 'left' | 'right' }) {
   return (
     <th
@@ -468,41 +522,69 @@ function formatDate(iso: string) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function formatDailyLimit(limit: number) {
-  return limit < 0 ? '∞' : String(limit);
-}
-
 // ─── 사용자 상세 모달 ───
 function UserModal({
   user,
   onClose,
   onUpdate,
+  onMembership,
   error,
 }: {
   user: AdminUser;
   onClose: () => void;
   onUpdate: (userId: string, updates: { role?: string; resetDaily?: boolean }) => void;
+  onMembership: (userId: string, action: 'activate' | 'renew' | 'rejoin' | 'revoke', operationId: string) => Promise<'success' | 'rejected' | 'unknown'>;
   error: string;
 }) {
   const [working, setWorking] = useState(false);
+  const [lastMembershipOperation, setLastMembershipOperation] = useState<{
+    action: 'activate' | 'renew' | 'rejoin' | 'revoke';
+    operationId: string;
+  } | null>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const effectiveAdminRole = user.account?.isAdmin || user.role === 'admin' ? 'admin' : 'user';
+  const closeBlocked = working || lastMembershipOperation !== null;
+
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !closeBlocked) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [closeBlocked, onClose]);
 
   const handleRole = async (role: string) => {
-    if (role === user.role) return;
+    if (role === effectiveAdminRole || closeBlocked) return;
     setWorking(true);
     await onUpdate(user.id, { role });
     setWorking(false);
   };
 
-  const handleReset = async () => {
-    if (!confirm(`${user.username}의 사용량을 0으로 리셋할까요?`)) return;
+  const handleMembershipAction = async (action: 'activate' | 'renew' | 'rejoin' | 'revoke') => {
+    const actionLabel = { activate: 'PRO 활성화', renew: 'PRO 갱신', rejoin: 'PRO 재가입', revoke: 'PRO 접근 회수' }[action];
+    const grantCopy = action === 'revoke'
+      ? '남은 크레딧은 유지되지만 Advanced 모델 접근은 즉시 종료됩니다.'
+      : '50,000 C가 지급됩니다. 일일 3,000 C는 하루 1회만 지급되며 전환일 일반 1,000 C와 중복될 수 있습니다.';
+    if (!confirm(`${user.username} 계정에서 ${actionLabel}를 실행할까요?\n\n${grantCopy}`)) return;
+    const operationId = lastMembershipOperation?.action === action
+      ? lastMembershipOperation.operationId
+      : createAdminOperationId();
+    setLastMembershipOperation({ action, operationId });
     setWorking(true);
-    await onUpdate(user.id, { resetDaily: true });
+    const outcome = await onMembership(user.id, action, operationId);
+    if (outcome !== 'unknown') setLastMembershipOperation(null);
     setWorking(false);
+  };
+
+  const requestClose = () => {
+    if (!closeBlocked) onClose();
   };
 
   return (
     <div
-      onClick={onClose}
+      onClick={requestClose}
+      role="presentation"
       style={{
         position: 'fixed',
         inset: 0,
@@ -518,9 +600,13 @@ function UserModal({
       <div
         onClick={(e) => e.stopPropagation()}
         className="glass-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-user-modal-title"
         style={{
           width: '100%',
           maxWidth: '480px',
+          minWidth: 0,
           padding: '2rem',
           maxHeight: '90vh',
           overflow: 'auto',
@@ -530,6 +616,7 @@ function UserModal({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.5rem' }}>
           <div>
             <h2
+              id="admin-user-modal-title"
               style={{
                 fontSize: '1.25rem',
                 color: 'var(--text-primary)',
@@ -544,17 +631,21 @@ function UserModal({
             </p>
           </div>
           <button
-            onClick={onClose}
+            ref={closeRef}
+            onClick={requestClose}
+            disabled={closeBlocked}
             style={{
               background: 'transparent',
               border: 'none',
               color: 'var(--text-muted)',
               fontSize: '1.5rem',
-              cursor: 'pointer',
+              cursor: closeBlocked ? 'not-allowed' : 'pointer',
+              opacity: closeBlocked ? 0.4 : 1,
               padding: '0',
               lineHeight: 1,
             }}
             aria-label="닫기"
+            title={closeBlocked ? '멤버십 작업 상태를 먼저 확정해주세요' : undefined}
           >
             ×
           </button>
@@ -564,7 +655,10 @@ function UserModal({
         <div style={{ display: 'grid', gap: '0.7rem', marginBottom: '1.5rem', fontSize: '0.88rem' }}>
           <InfoRow label="ID" value={user.id} mono />
           <InfoRow label="역할" value={<RoleBadge role={user.role} />} />
-          <InfoRow label="오늘 사용량 / 한도" value={`${user.dailyCount} / ${formatDailyLimit(user.dailyLimit)}`} />
+          <InfoRow label="멤버십" value={<MembershipBadge account={user.account} />} />
+          <InfoRow label="사용 가능 크레딧" value={user.account?.isAdmin ? '관리자 차감 면제' : `${(user.account?.balances.available ?? 0).toLocaleString('ko-KR')} C`} />
+          <InfoRow label="예약 크레딧" value={`${(user.account?.balances.reserved ?? 0).toLocaleString('ko-KR')} C`} />
+          <InfoRow label="PRO 만료" value={formatAdminDate(user.account?.membership.expiresAt ?? null)} />
           <InfoRow label="누적 생성" value={String(user.totalCount)} />
           <InfoRow label="가입일" value={formatDate(user.createdAt)} />
           <InfoRow label="상태" value={user.inFlight ? '생성 중' : '대기'} />
@@ -587,44 +681,67 @@ function UserModal({
           </div>
         )}
 
-        {/* 액션: 역할 변경 */}
+        {/* 액션: 관리자 권한 변경 — PRO 멤버십과 분리 */}
         <div style={{ marginBottom: '1rem' }}>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
-            역할 변경
+            관리자 권한 변경
           </p>
           <div style={{ display: 'flex', gap: '0.4rem' }}>
-            {(['user', 'pro', 'admin'] as const).map((r) => (
+            {(['user', 'admin'] as const).map((r) => (
               <button
                 key={r}
                 onClick={() => handleRole(r)}
-                disabled={working || r === user.role}
-                className={r === user.role ? 'btn-primary' : 'btn-ghost'}
+                disabled={closeBlocked || r === effectiveAdminRole}
+                className={r === effectiveAdminRole ? 'btn-primary' : 'btn-ghost'}
                 style={{
                   flex: 1,
                   padding: '0.55rem',
                   fontSize: '0.82rem',
-                  opacity: r === user.role ? 1 : 0.85,
+                  opacity: r === effectiveAdminRole ? 1 : 0.85,
                 }}
               >
                 {r.toUpperCase()}
               </button>
             ))}
           </div>
+          <p style={{ marginTop: '.45rem', color: 'var(--text-muted)', fontSize: '.72rem', lineHeight: 1.5 }}>
+            PRO는 아래 멤버십 제어로만 변경됩니다. 역할 편집만으로 갱신되거나 크레딧이 지급되지 않습니다.
+          </p>
         </div>
 
-        {/* 액션: 사용량 리셋 */}
-        <div>
+        {/* 액션: 월 멤버십 */}
+        <div style={{ paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)' }}>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
-            사용량 관리
+            월 PRO 멤버십
           </p>
-          <button
-            onClick={handleReset}
-            disabled={working}
-            className="btn-ghost"
-            style={{ width: '100%', padding: '0.6rem', fontSize: '0.85rem' }}
-          >
-            오늘 사용량 리셋 (현재 {user.dailyCount} / 한도 {formatDailyLimit(user.dailyLimit)})
-          </button>
+          <p style={{ marginBottom: '.75rem', color: 'var(--text-muted)', fontSize: '.75rem', lineHeight: 1.55 }}>
+            활성화·갱신·재가입마다 50,000 C 지급 · 일일 3,000 C는 하루 1회 · 전환일 일반 1,000 C와 중복 가능 · 이월 상한 없음
+          </p>
+          {user.account?.membership.active && (
+            <p style={{ marginBottom: '.7rem', color: 'var(--accent-green-glow)', fontSize: '.78rem' }}>
+              현재 만료: {formatAdminDate(user.account.membership.expiresAt)}
+            </p>
+          )}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '.45rem' }}>
+            {!user.account?.membership.active && user.account?.membership.state !== 'expired-pro' && !user.account?.isAdmin && (
+              <button onClick={() => handleMembershipAction('activate')} disabled={working || (lastMembershipOperation !== null && lastMembershipOperation.action !== 'activate')} className="btn-primary" style={{ gridColumn: '1 / -1', padding: '.6rem', fontSize: '.82rem' }}>PRO 활성화</button>
+            )}
+            {user.account?.membership.state === 'expired-pro' && !user.account?.isAdmin && (
+              <button onClick={() => handleMembershipAction('rejoin')} disabled={working || (lastMembershipOperation !== null && lastMembershipOperation.action !== 'rejoin')} className="btn-primary" style={{ gridColumn: '1 / -1', padding: '.6rem', fontSize: '.82rem' }}>PRO 재가입</button>
+            )}
+            {user.account?.membership.active && !user.account?.isAdmin && (
+              <>
+                <button onClick={() => handleMembershipAction('renew')} disabled={working || (lastMembershipOperation !== null && lastMembershipOperation.action !== 'renew')} className="btn-primary" style={{ padding: '.6rem', fontSize: '.82rem' }}>1개월 갱신</button>
+                <button onClick={() => handleMembershipAction('revoke')} disabled={working || (lastMembershipOperation !== null && lastMembershipOperation.action !== 'revoke')} className="btn-ghost" style={{ padding: '.6rem', fontSize: '.82rem', color: '#fca5a5' }}>접근 회수</button>
+              </>
+            )}
+            {user.account?.isAdmin && <p style={{ gridColumn: '1 / -1', color: 'var(--text-muted)', fontSize: '.78rem' }}>관리자 계정은 생성 크레딧 차감이 면제됩니다.</p>}
+          </div>
+          {lastMembershipOperation && (
+            <p style={{ marginTop: '.6rem', color: 'var(--accent-violet-glow)', fontSize: '.7rem', wordBreak: 'break-all' }}>
+              처리 결과 미확정 · 닫지 말고 같은 명령으로 재시도하세요.<br />작업 ID: {lastMembershipOperation.operationId}
+            </p>
+          )}
         </div>
       </div>
     </div>
@@ -648,4 +765,25 @@ function InfoRow({ label, value, mono }: { label: string; value: React.ReactNode
       </span>
     </div>
   );
+}
+
+function formatAdminDate(value: string | null) {
+  if (!value) return '-';
+  return new Intl.DateTimeFormat('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(new Date(value));
+}
+
+function createAdminOperationId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

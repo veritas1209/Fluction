@@ -65,17 +65,17 @@ export default function PrivacyPage() {
             본 서비스는 다음의 목적을 위하여 개인정보를 처리하며, 이용 목적이 변경되는 경우에는
             「개인정보 보호법」 제18조에 따라 별도의 동의를 받는 등 필요한 조치를 이행할 예정입니다.
             <ul style={ulStyle}>
-              <li><strong>회원 가입 및 관리</strong>: 회원제 서비스 이용에 따른 본인 확인, 부정 이용 방지</li>
+              <li><strong>회원 가입 및 관리</strong>: 회원제 서비스 이용에 따른 본인 확인, 부정 이용 방지, 계정 복구</li>
               <li><strong>서비스 제공</strong>: AI 이미지 생성 서비스 제공, 일일 사용량 관리</li>
-              <li><strong>고지 및 안내</strong>: 약관 변경, 보안 알림 등 필수 고지사항 전달 (이메일 등록 시)</li>
+              <li><strong>고지 및 안내</strong>: 아이디 확인, 비밀번호 재설정 코드, 약관 변경 및 보안 알림 전달</li>
             </ul>
           </Section>
 
           <Section title="제2조 (처리하는 개인정보 항목)">
             본 서비스는 다음의 개인정보 항목을 처리하고 있습니다:
             <ul style={ulStyle}>
-              <li><strong>필수 항목</strong>: 아이디(username), 비밀번호(암호화 저장)</li>
-              <li><strong>선택 항목</strong>: 이메일 주소</li>
+              <li><strong>필수 항목</strong>: 아이디(username), 비밀번호(암호화 저장), 이메일 주소</li>
+              <li><strong>계정 복구 기록</strong>: 이메일·접속 IP의 단방향 해시, 인증코드 해시, 요청 시각, 실패 횟수. 인증코드는 10분, 요청 제한 기록은 최대 2시간 후 자동 삭제됩니다.</li>
               <li>
                 <strong>자동 수집 항목</strong>: 세션 쿠키, 접속 IP 주소, 접속 일시,
                 생성 횟수, 일일 사용량 (서비스 이용 통계 및 보안 목적)

@@ -3,17 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import type { CreditAccountView } from '@/lib/credits';
 
 interface UserInfo {
   username: string;
   email: string | null;
   role: string;
-  usage: {
-    dailyCount: number;
-    dailyLimit: number;   // -1이면 무제한 (admin)
-    isAdmin: boolean;
-    resetAt: string;
-  } | null;
+  account: CreditAccountView | null;
 }
 
 interface Props {
@@ -54,12 +50,13 @@ export default function UserDropdown({ user }: Props) {
 
   const initials = user.username.slice(0, 2).toUpperCase();
 
-  // 사용량 표시 (admin은 무제한)
-  const usageText = user.usage
-    ? user.usage.isAdmin
-      ? '∞'
-      : `${user.usage.dailyCount} / ${user.usage.dailyLimit}`
-    : '-';
+  const availableCredits = user.account?.balances.available ?? null;
+  const creditText = user.account?.isAdmin
+    ? 'ADMIN'
+    : availableCredits === null
+      ? '- C'
+      : `${availableCredits.toLocaleString('ko-KR')} C`;
+  const dropdownCreditText = user.account?.isAdmin ? '차감 면제' : creditText;
 
   // username 해시 → 색상 (단순)
   const hash = user.username.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -107,6 +104,7 @@ export default function UserDropdown({ user }: Props) {
           {initials}
         </div>
         <span>{user.username}</span>
+        <span className="nav-credit-readout">{creditText}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ opacity: 0.6, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}>
           <polyline points="6 9 12 15 18 9" />
         </svg>
@@ -151,7 +149,7 @@ export default function UserDropdown({ user }: Props) {
                 <span style={{ fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {user.username}
                 </span>
-                {user.usage?.isAdmin && (
+                {user.account?.isAdmin && (
                   <span
                     style={{
                       fontSize: '0.65rem',
@@ -174,9 +172,12 @@ export default function UserDropdown({ user }: Props) {
             </div>
           </div>
 
-          {/* 사용량 카드 */}
-          <div
-            className="tech-status-badge"
+          {/* 크레딧 카드 */}
+          <Link
+            href="/credit"
+            onClick={() => setOpen(false)}
+            aria-label="크레딧 잔액 확인 및 충전 페이지"
+            className="tech-status-badge credit-link"
             style={{
               padding: '0.75rem 1rem',
               borderRadius: '10px',
@@ -186,29 +187,34 @@ export default function UserDropdown({ user }: Props) {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              textDecoration: 'none',
             }}
           >
             <div>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
-                오늘의 일일 한도
+                사용 가능한 크레딧
               </div>
               <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--accent-violet-glow)' }}>
-                {usageText}
+                {dropdownCreditText}
               </div>
             </div>
-            {user.usage && !user.usage.isAdmin && (
-              <div style={{ width: '60px', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    width: `${Math.min(100, (user.usage.dailyCount / user.usage.dailyLimit) * 100)}%`,
-                    height: '100%',
-                    background: 'linear-gradient(90deg, var(--accent-violet), var(--accent-green))',
-                    transition: 'width 0.3s',
-                  }}
-                />
-              </div>
-            )}
-          </div>
+            <span className="membership-chip">
+              {user.account?.isAdmin ? 'ADMIN' : user.account?.membership.active ? 'PRO' : 'FREE'} <span aria-hidden="true">↗</span>
+            </span>
+          </Link>
+
+          {user.account && !user.account.isAdmin && (
+            <div className="credit-bucket-list">
+              <span>일반 <b>{user.account.balances.ordinary.toLocaleString('ko-KR')}</b></span>
+              <span>PRO <b>{user.account.balances.pro.toLocaleString('ko-KR')}</b></span>
+              <span>반환 적립금 <b>{user.account.balances.compensation.toLocaleString('ko-KR')}</b></span>
+              {user.account.balances.reserved > 0 && <span>예약 <b>{user.account.balances.reserved.toLocaleString('ko-KR')}</b></span>}
+            </div>
+          )}
+
+          {user.account?.membership.active && (
+            <p className="membership-expiry">PRO ACCESS · {formatAccountDate(user.account.membership.expiresAt)}까지</p>
+          )}
 
           {/* 메뉴 */}
           <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.5rem' }}>
@@ -271,9 +277,60 @@ export default function UserDropdown({ user }: Props) {
       )}
 
       <style jsx>{`
+        .nav-credit-readout {
+          padding-left: 0.55rem;
+          border-left: 1px solid rgba(0, 255, 106, 0.35);
+          color: var(--accent-green-glow);
+          font: 0.7rem/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+          white-space: nowrap;
+        }
+
+        .membership-chip {
+          padding: 0.2rem 0.38rem;
+          border: 1px solid rgba(0, 255, 106, 0.34);
+          color: var(--accent-green-glow);
+          font: 0.57rem/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+          letter-spacing: 0.05em;
+        }
+
+        .credit-link:hover { border-color: var(--accent-green-glow) !important; }
+        .credit-link:focus-visible { outline: 2px solid var(--accent-green-glow); outline-offset: 3px; }
+
+        .credit-bucket-list {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.3rem 0.75rem;
+          margin: -0.3rem 0 0.7rem;
+          color: var(--text-muted);
+          font-size: 0.68rem;
+        }
+
+        .credit-bucket-list b { color: var(--text-secondary); font-weight: 500; }
+
+        .membership-expiry {
+          margin: -0.2rem 0 0.75rem;
+          color: var(--accent-violet-glow);
+          font: 0.64rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+        }
+
+        .user-trigger:focus-visible {
+          outline: 2px solid var(--accent-green-glow);
+          outline-offset: 3px;
+        }
+
         @keyframes dropdownFadeIn {
           from { opacity: 0; transform: translateY(-8px); }
           to { opacity: 1; transform: translateY(0); }
+        }
+
+        @media (max-width: 520px) {
+          .user-console { width: min(300px, calc(100vw - 1.7rem)) !important; }
+          .user-trigger > span:first-of-type { display: none; }
+          .nav-credit-readout { border-left: 0; padding-left: 0; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .user-console { animation: none !important; }
         }
       `}</style>
     </div>
@@ -296,3 +353,14 @@ const menuItemStyle: React.CSSProperties = {
   transition: 'background 0.15s',
   width: '100%',
 };
+
+function formatAccountDate(value: string | null) {
+  if (!value) return '-';
+  return new Intl.DateTimeFormat('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
+}

@@ -1,0 +1,18 @@
+/benchmark-artifacts/
+
+# Local/runtime artifacts
+**/__pycache__/
+*.py[cod]
+**/.pytest_cache/
+**/node_modules/
+**/.next/
+*.log
+
+# Secrets and machine-specific configuration
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+!**/*.key.example
+**/*.p12

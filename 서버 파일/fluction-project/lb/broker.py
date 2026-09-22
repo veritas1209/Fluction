@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
+from queue_estimate import estimate_wait
 
 
 TERMINAL_STATES = ("done", "failed", "cancelled")
@@ -25,10 +26,15 @@ class QueueFullError(RuntimeError):
     pass
 
 
+class IdempotencyConflictError(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True)
 class Job:
     id: str
     prompt: dict[str, Any]
+    asset_ids: list[str]
     priority: int
     state: str
     assigned_node: str | None
@@ -37,6 +43,8 @@ class Job:
     updated_at: float
     result: dict[str, Any] | None = None
     error: str | None = None
+    request_key: str | None = None
+    request_fingerprint: str | None = None
 
 
 class MiniBroker:
@@ -69,6 +77,7 @@ class MiniBroker:
                 CREATE TABLE IF NOT EXISTS jobs (
                     id TEXT PRIMARY KEY,
                     prompt_json TEXT NOT NULL,
+                    asset_ids_json TEXT NOT NULL DEFAULT '[]',
                     priority INTEGER NOT NULL DEFAULT 0,
                     state TEXT NOT NULL CHECK (
                         state IN ('queued', 'running', 'done', 'failed', 'cancelled')
@@ -78,7 +87,9 @@ class MiniBroker:
                     result_json TEXT,
                     error TEXT,
                     created_at REAL NOT NULL,
-                    updated_at REAL NOT NULL
+                    updated_at REAL NOT NULL,
+                    request_key TEXT,
+                    request_fingerprint TEXT
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_jobs_schedule
@@ -87,12 +98,29 @@ class MiniBroker:
                     ON jobs(state, updated_at ASC);
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(jobs)").fetchall()
+            }
+            if "asset_ids_json" not in columns:
+                connection.execute(
+                    "ALTER TABLE jobs ADD COLUMN asset_ids_json TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "request_key" not in columns:
+                connection.execute("ALTER TABLE jobs ADD COLUMN request_key TEXT")
+            if "request_fingerprint" not in columns:
+                connection.execute("ALTER TABLE jobs ADD COLUMN request_fingerprint TEXT")
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_request_key "
+                "ON jobs(request_key) WHERE request_key IS NOT NULL"
+            )
 
     @staticmethod
     def _row_to_job(row: sqlite3.Row) -> Job:
         return Job(
             id=row["id"],
             prompt=json.loads(row["prompt_json"]),
+            asset_ids=json.loads(row["asset_ids_json"] or "[]"),
             priority=row["priority"],
             state=row["state"],
             assigned_node=row["assigned_node"],
@@ -101,20 +129,48 @@ class MiniBroker:
             updated_at=row["updated_at"],
             result=json.loads(row["result_json"]) if row["result_json"] else None,
             error=row["error"],
+            request_key=row["request_key"],
+            request_fingerprint=row["request_fingerprint"],
         )
+
+    def estimated_wait(self, slots: int) -> int | None:
+        with self._connect() as connection:
+            active = connection.execute("SELECT * FROM jobs WHERE state IN ('queued','running')").fetchall()
+            done = connection.execute("SELECT * FROM jobs WHERE state='done' ORDER BY updated_at DESC LIMIT 100").fetchall()
+        def view(row):
+            return {'state': row['state'], 'priority': row['priority'], 'created_at': row['created_at'],
+                    'updated_at': row['updated_at'], 'prompt': json.loads(row['prompt_json']),
+                    'result': json.loads(row['result_json']) if row['result_json'] else None}
+        return estimate_wait([view(r) for r in active], [view(r) for r in done], slots, time.time())
 
     def enqueue(
         self,
         prompt: dict[str, Any],
         priority: int = 0,
         max_active: int | None = None,
+        asset_ids: list[str] | None = None,
+        request_key: str | None = None,
+        request_fingerprint: str | None = None,
     ) -> Job:
         now = time.time()
         job_id = uuid.uuid4().hex
         prompt_json = json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))
+        asset_ids_json = json.dumps(asset_ids or [], separators=(",", ":"))
         with self._lock, self._connect() as connection:
             try:
                 connection.execute("BEGIN IMMEDIATE")
+                if request_key is not None:
+                    existing = connection.execute(
+                        "SELECT * FROM jobs WHERE request_key = ?", (request_key,)
+                    ).fetchone()
+                    if existing is not None:
+                        if existing["request_fingerprint"] != request_fingerprint:
+                            connection.execute("ROLLBACK")
+                            raise IdempotencyConflictError(
+                                "Idempotency key was already used for a different request"
+                            )
+                        connection.execute("COMMIT")
+                        return self._row_to_job(existing)
                 if max_active is not None:
                     active = connection.execute(
                         "SELECT COUNT(*) FROM jobs WHERE state IN ('queued', 'running')"
@@ -125,13 +181,23 @@ class MiniBroker:
                 connection.execute(
                     """
                     INSERT INTO jobs (
-                        id, prompt_json, priority, state, created_at, updated_at
-                    ) VALUES (?, ?, ?, 'queued', ?, ?)
+                        id, prompt_json, asset_ids_json, priority,
+                        state, created_at, updated_at, request_key, request_fingerprint
+                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)
                     """,
-                    (job_id, prompt_json, max(0, min(100, int(priority))), now, now),
+                    (
+                        job_id,
+                        prompt_json,
+                        asset_ids_json,
+                        max(0, min(100, int(priority))),
+                        now,
+                        now,
+                        request_key,
+                        request_fingerprint,
+                    ),
                 )
                 connection.execute("COMMIT")
-            except QueueFullError:
+            except (QueueFullError, IdempotencyConflictError):
                 raise
             except Exception:
                 connection.execute("ROLLBACK")
@@ -207,6 +273,13 @@ class MiniBroker:
         with self._lock, self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+        return self._row_to_job(row) if row else None
+
+    def get_by_request_key(self, request_key: str) -> Job | None:
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM jobs WHERE request_key = ?", (request_key,)
             ).fetchone()
         return self._row_to_job(row) if row else None
 

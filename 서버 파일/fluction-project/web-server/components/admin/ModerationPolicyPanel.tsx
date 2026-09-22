@@ -14,7 +14,7 @@ interface Term {
 
 interface Policy {
   enabled: boolean;
-  blockThreshold: number;
+  sexualBlockThreshold: number;
   modelEnabled: boolean;
   modelReviewThreshold: number;
   modelTimeoutMs: number;
@@ -223,18 +223,11 @@ export default function ModerationPolicyPanel() {
         }}
       >
         <NumberField
-          label="즉시 차단 점수"
-          value={policy.blockThreshold}
+          label="선정성 즉시 차단 점수"
+          value={policy.sexualBlockThreshold}
           min={1}
           max={1000}
-          onChange={(value) => update('blockThreshold', value)}
-        />
-        <NumberField
-          label="로컬 AI 검토 점수"
-          value={policy.modelReviewThreshold}
-          min={0}
-          max={999}
-          onChange={(value) => update('modelReviewThreshold', value)}
+          onChange={(value) => update('sexualBlockThreshold', value)}
         />
         <NumberField
           label="로컬 AI 제한시간 (ms)"
@@ -245,6 +238,20 @@ export default function ModerationPolicyPanel() {
           onChange={(value) => update('modelTimeoutMs', value)}
         />
       </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginTop: '0.9rem' }}>
+        <p style={{ padding: '0.75rem', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.78rem', lineHeight: 1.7 }}>
+          <strong style={{ color: 'var(--accent-green-glow)' }}>선정성 · {policy.sexualBlockThreshold}점 이상 즉시 차단</strong><br />
+          선정성 분류의 점수만 합산합니다. 폭력·학생·나이 관련 점수는 더하지 않습니다.
+        </p>
+        <p style={{ padding: '0.75rem', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.78rem', lineHeight: 1.7 }}>
+          <strong style={{ color: 'var(--accent-green-glow)' }}>나머지 모든 요청 · Qwen 맥락 검토</strong><br />
+          단어 점수가 0이어도 AI가 판단합니다. 단어 점수는 검토 순서에만 반영하며, 오래 기다린 요청도 우선 처리합니다.
+        </p>
+      </div>
+      <p style={{ color: 'var(--text-muted)', fontSize: '0.76rem', marginTop: '0.7rem', lineHeight: 1.7 }}>
+        선정성 즉시 차단을 제외한 모든 요청을 검토합니다. Qwen이 꺼져 있거나 검토 큐가 가득 찬 경우 크레딧 사용 전에 일시 오류로 안내합니다.
+      </p>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', margin: '1rem 0' }}>
         <Check label="검열 사용" checked={policy.enabled} onChange={(v) => update('enabled', v)} />

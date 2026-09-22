@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,11 +12,11 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
-from broker import Job, MiniBroker, QueueFullError
+from broker import IdempotencyConflictError, Job, MiniBroker, QueueFullError
 
 GPU_CONFIG_PATH = Path(os.getenv("GPU_CONFIG_PATH", "/etc/fluction/gpu-nodes.json"))
 GPU_SERVERS_ENV = os.getenv(
@@ -30,8 +31,14 @@ HEALTH_INTERVAL_SECONDS = float(os.getenv("HEALTH_INTERVAL_SECONDS", "10"))
 BROKER_PATH = Path(os.getenv("BROKER_PATH", "/var/lib/fluction-lb/broker.db"))
 JOB_RETENTION_SECONDS = max(3600, int(os.getenv("JOB_RETENTION_SECONDS", "86400")))
 PROMPT_MAX_BYTES = max(1024, int(os.getenv("PROMPT_MAX_BYTES", "2097152")))
+ASSET_DIR = Path(os.getenv("ASSET_DIR", "/var/lib/fluction-lb/uploads"))
+ASSET_MAX_BYTES = max(1024, int(os.getenv("ASSET_MAX_BYTES", "16777216")))
+ASSET_RETENTION_SECONDS = max(600, int(os.getenv("ASSET_RETENTION_SECONDS", "3600")))
 NODE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 JOB_ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
+ASSET_ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
+REQUEST_KEY_PATTERN = re.compile(r"^[a-f0-9]{64}$")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 @dataclass
@@ -51,6 +58,9 @@ class GPUNode:
 class GenerateRequest(BaseModel):
     prompt: dict[str, Any]
     priority: int = Field(default=0, ge=0, le=100)
+    assets: list[str] = Field(default_factory=list, max_length=10)
+    idempotency_key: str | None = Field(default=None, min_length=64, max_length=64)
+    request_fingerprint: str | None = Field(default=None, min_length=64, max_length=64)
 
 
 nodes: dict[str, GPUNode] = {}
@@ -71,6 +81,46 @@ metrics = {
 def authorize(token: str | None) -> None:
     if LB_SHARED_TOKEN and not (token and hmac.compare_digest(token, LB_SHARED_TOKEN)):
         raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def asset_path(asset_id: str) -> Path:
+    if not ASSET_ID_PATTERN.fullmatch(asset_id):
+        raise ValueError("Invalid asset id")
+    return ASSET_DIR / f"{asset_id}.png"
+
+
+def delete_assets(asset_ids: list[str]) -> None:
+    for asset_id in asset_ids:
+        try:
+            asset_path(asset_id).unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass
+
+
+def prune_assets(older_than: float) -> int:
+    deleted = 0
+    if not ASSET_DIR.exists():
+        return deleted
+    for candidate in ASSET_DIR.glob("*.png"):
+        try:
+            if candidate.stat().st_mtime < older_than:
+                candidate.unlink()
+                deleted += 1
+        except OSError:
+            continue
+    return deleted
+
+
+def asset_storage_bytes() -> int:
+    if not ASSET_DIR.exists():
+        return 0
+    total = 0
+    for candidate in ASSET_DIR.glob("*.png"):
+        try:
+            total += candidate.stat().st_size
+        except OSError:
+            continue
+    return total
 
 
 def load_node_definitions() -> list[dict[str, Any]]:
@@ -170,6 +220,9 @@ async def health_loop() -> None:
         await asyncio.to_thread(
             broker.prune, time.time() - JOB_RETENTION_SECONDS
         )
+        await asyncio.to_thread(
+            prune_assets, time.time() - ASSET_RETENTION_SECONDS
+        )
         await dispatch_queue()
         await asyncio.sleep(HEALTH_INTERVAL_SECONDS)
 
@@ -191,10 +244,87 @@ def pick_node() -> GPUNode | None:
     )
 
 
+def replace_asset_placeholders(
+    value: Any,
+    replacements: dict[str, str],
+) -> tuple[Any, set[str]]:
+    used: set[str] = set()
+    if isinstance(value, str):
+        if value in replacements:
+            used.add(value)
+            return replacements[value], used
+        return value, used
+    if isinstance(value, list):
+        result: list[Any] = []
+        for item in value:
+            replaced, item_used = replace_asset_placeholders(item, replacements)
+            result.append(replaced)
+            used.update(item_used)
+        return result, used
+    if isinstance(value, dict):
+        result_dict: dict[str, Any] = {}
+        for key, item in value.items():
+            replaced, item_used = replace_asset_placeholders(item, replacements)
+            result_dict[key] = replaced
+            used.update(item_used)
+        return result_dict, used
+    return value, used
+
+
+async def prepare_workflow_for_node(node: GPUNode, job: Job) -> dict[str, Any]:
+    if not job.asset_ids:
+        return job.prompt
+
+    replacements: dict[str, str] = {}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=5.0)) as client:
+        for index, asset_id in enumerate(job.asset_ids):
+            source = asset_path(asset_id)
+            if not source.is_file():
+                raise ValueError(f"Reference asset is missing: {asset_id}")
+            image = await asyncio.to_thread(source.read_bytes)
+            upload_name = f"{job.id}-{index}.png"
+            response = await client.post(
+                f"{node.url}/upload/image",
+                files={"image": (upload_name, image, "image/png")},
+                data={
+                    "type": "input",
+                    "subfolder": "fluction",
+                    "overwrite": "true",
+                },
+            )
+            response.raise_for_status()
+            uploaded = response.json()
+            name = str(uploaded.get("name", ""))
+            subfolder = str(uploaded.get("subfolder", ""))
+            if not name or any(part in name for part in ("..", "/", "\\")):
+                raise ValueError("ComfyUI returned an invalid asset filename")
+            if ".." in subfolder or "\\" in subfolder:
+                raise ValueError("ComfyUI returned an invalid asset subfolder")
+            reference = f"{subfolder}/{name}" if subfolder else name
+            replacements[f"__FLUCTION_ASSET_{index}__"] = reference
+
+    hydrated, used = replace_asset_placeholders(job.prompt, replacements)
+    missing = set(replacements) - used
+    if missing:
+        raise ValueError("Workflow does not reference every supplied asset")
+    if not isinstance(hydrated, dict):
+        raise ValueError("Hydrated workflow is invalid")
+    return hydrated
+
+
 async def send_to_comfyui(node: GPUNode, prompt: dict[str, Any]) -> dict[str, Any]:
     timeout = httpx.Timeout(30.0, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(f"{node.url}/prompt", json={"prompt": prompt})
+        if not response.is_success:
+            try:
+                detail = response.json()
+                detail_text = json.dumps(detail, ensure_ascii=False, separators=(",", ":"))
+            except Exception:
+                detail_text = response.text
+            raise ValueError(
+                f"ComfyUI rejected workflow ({response.status_code}): {detail_text[:350]}"
+            )
         response.raise_for_status()
         data = response.json()
         if "error" in data:
@@ -241,9 +371,12 @@ async def send_to_comfyui(node: GPUNode, prompt: dict[str, Any]) -> dict[str, An
 
 
 async def run_job(node: GPUNode, job: Job) -> None:
+    started = time.monotonic()
     try:
-        result = await send_to_comfyui(node, job.prompt)
+        prompt = await prepare_workflow_for_node(node, job)
+        result = await send_to_comfyui(node, prompt)
         result["job_id"] = job.id
+        result["execution_seconds"] = round(time.monotonic() - started, 3)
         await asyncio.to_thread(broker.complete, job.id, result)
         metrics["completed_total"] += 1
         future = waiters.get(job.id)
@@ -257,6 +390,7 @@ async def run_job(node: GPUNode, job: Job) -> None:
         if future and not future.done():
             future.set_exception(error)
     finally:
+        await asyncio.to_thread(delete_assets, job.asset_ids)
         waiters.pop(job.id, None)
         async with scheduler_lock:
             node.active = max(0, node.active - 1)
@@ -291,6 +425,10 @@ async def dispatch_queue() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global health_task
+    ASSET_DIR.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(
+        prune_assets, time.time() - ASSET_RETENTION_SECONDS
+    )
     recovered = await asyncio.to_thread(broker.recover_running)
     if recovered:
         print(json.dumps({
@@ -325,7 +463,11 @@ async def healthz():
 async def status(x_lb_token: str | None = Header(default=None, alias="X-LB-Token")):
     authorize(x_lb_token)
     counts = await asyncio.to_thread(broker.counts)
+    usable_slots = sum(node.max_concurrency for node in nodes.values() if node.enabled and node.healthy)
+    wait = await asyncio.to_thread(broker.estimated_wait, usable_slots)
     return {
+        "estimated_wait_seconds": wait,
+        "wait_estimate_excludes_generation": True,
         "queue_length": counts["queued"],
         "queue_capacity": QUEUE_MAX_SIZE,
         "jobs": counts,
@@ -355,20 +497,119 @@ async def reload_config(x_lb_token: str | None = Header(default=None, alias="X-L
     return {"ok": True, "nodes": len(nodes)}
 
 
+@app.post("/assets", status_code=201)
+async def upload_asset(
+    request: Request,
+    x_lb_token: str | None = Header(default=None, alias="X-LB-Token"),
+):
+    authorize(x_lb_token)
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "image/png":
+        raise HTTPException(status_code=415, detail="Only normalized PNG assets are accepted")
+    declared_size = request.headers.get("content-length")
+    if declared_size:
+        try:
+            parsed_size = int(declared_size)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+        if parsed_size < 0:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length")
+        if parsed_size > ASSET_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Asset is too large")
+
+    ASSET_DIR.mkdir(parents=True, exist_ok=True)
+    asset_id = uuid.uuid4().hex
+    destination = asset_path(asset_id)
+    temporary = ASSET_DIR / f".{asset_id}.upload"
+    size = 0
+    try:
+        with temporary.open("xb") as output:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > ASSET_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="Asset is too large")
+                output.write(chunk)
+        if size < len(PNG_SIGNATURE):
+            raise HTTPException(status_code=400, detail="Asset is empty")
+        with temporary.open("rb") as uploaded:
+            if uploaded.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+                raise HTTPException(status_code=400, detail="Asset is not a PNG image")
+        temporary.replace(destination)
+    except HTTPException:
+        temporary.unlink(missing_ok=True)
+        raise
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Asset storage failed")
+    return {"asset_id": asset_id, "size": size}
+
+
+@app.delete("/assets/{asset_id}")
+async def delete_asset(
+    asset_id: str,
+    x_lb_token: str | None = Header(default=None, alias="X-LB-Token"),
+):
+    authorize(x_lb_token)
+    if not ASSET_ID_PATTERN.fullmatch(asset_id):
+        raise HTTPException(status_code=404)
+    asset_path(asset_id).unlink(missing_ok=True)
+    return {"ok": True}
+
+
 async def enqueue_request(request: GenerateRequest) -> Job:
     metrics["requests_total"] += 1
+    if (request.idempotency_key is None) != (request.request_fingerprint is None):
+        metrics["rejected_total"] += 1
+        raise HTTPException(
+            status_code=400,
+            detail="idempotency_key and request_fingerprint must be provided together",
+        )
+    if request.idempotency_key is not None:
+        if (
+            not REQUEST_KEY_PATTERN.fullmatch(request.idempotency_key)
+            or not REQUEST_KEY_PATTERN.fullmatch(request.request_fingerprint or "")
+        ):
+            metrics["rejected_total"] += 1
+            raise HTTPException(status_code=400, detail="Invalid idempotency metadata")
+        existing = await asyncio.to_thread(
+            broker.get_by_request_key, request.idempotency_key
+        )
+        if existing is not None:
+            if existing.request_fingerprint != request.request_fingerprint:
+                metrics["rejected_total"] += 1
+                raise HTTPException(
+                    status_code=409,
+                    detail="Idempotency key was already used for a different request",
+                )
+            return existing
     payload_size = len(
         json.dumps(request.prompt, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     )
     if payload_size > PROMPT_MAX_BYTES:
         metrics["rejected_total"] += 1
         raise HTTPException(status_code=413, detail="Workflow payload is too large")
+    if len(set(request.assets)) != len(request.assets):
+        metrics["rejected_total"] += 1
+        raise HTTPException(status_code=400, detail="Duplicate asset ids are not allowed")
+    for asset_id in request.assets:
+        if not ASSET_ID_PATTERN.fullmatch(asset_id) or not asset_path(asset_id).is_file():
+            metrics["rejected_total"] += 1
+            raise HTTPException(status_code=400, detail="Reference asset is invalid or expired")
     try:
         return await asyncio.to_thread(
             broker.enqueue,
             request.prompt,
             request.priority,
             QUEUE_MAX_SIZE,
+            request.assets,
+            request.idempotency_key,
+            request.request_fingerprint,
+        )
+    except IdempotencyConflictError:
+        metrics["rejected_total"] += 1
+        raise HTTPException(
+            status_code=409,
+            detail="Idempotency key was already used for a different request",
         )
     except QueueFullError:
         metrics["rejected_total"] += 1
@@ -389,6 +630,7 @@ async def submit_job(
         "state": job.state,
         "priority": job.priority,
         "created_at": job.created_at,
+        "idempotency_key": job.request_key,
     }
 
 
@@ -425,6 +667,31 @@ async def generate(
         raise HTTPException(status_code=400, detail=str(error))
     except Exception:
         raise HTTPException(status_code=502, detail="GPU worker failed")
+
+
+@app.get("/jobs/by-request/{request_key}")
+async def get_job_by_request(
+    request_key: str,
+    x_lb_token: str | None = Header(default=None, alias="X-LB-Token"),
+):
+    authorize(x_lb_token)
+    if not REQUEST_KEY_PATTERN.fullmatch(request_key):
+        raise HTTPException(status_code=404)
+    job = await asyncio.to_thread(broker.get_by_request_key, request_key)
+    if job is None:
+        raise HTTPException(status_code=404)
+    return {
+        "job_id": job.id,
+        "state": job.state,
+        "priority": job.priority,
+        "node": job.assigned_node,
+        "attempts": job.attempts,
+        "created_at": job.created_at,
+        "updated_at": job.updated_at,
+        "result": job.result,
+        "error": job.error,
+        "idempotency_key": job.request_key,
+    }
 
 
 @app.get("/jobs/{job_id}")
@@ -492,6 +759,7 @@ async def image(
 async def prometheus_metrics():
     counts = await asyncio.to_thread(broker.counts)
     storage_bytes = await asyncio.to_thread(broker.storage_bytes)
+    staged_asset_bytes = await asyncio.to_thread(asset_storage_bytes)
     oldest_queued_age = await asyncio.to_thread(broker.oldest_queued_age)
     lines = [
         "# HELP fluction_lb_queue_length Number of requests waiting for a GPU slot.",
@@ -506,6 +774,9 @@ async def prometheus_metrics():
         "# HELP fluction_lb_broker_bytes SQLite broker database and WAL size in bytes.",
         "# TYPE fluction_lb_broker_bytes gauge",
         f"fluction_lb_broker_bytes {storage_bytes}",
+        "# HELP fluction_lb_asset_bytes Staged img2img reference asset size in bytes.",
+        "# TYPE fluction_lb_asset_bytes gauge",
+        f"fluction_lb_asset_bytes {staged_asset_bytes}",
         "# HELP fluction_lb_requests_total Generation requests accepted by the LB.",
         "# TYPE fluction_lb_requests_total counter",
         f"fluction_lb_requests_total {metrics['requests_total']}",

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import UserDropdown from './UserDropdown';
+import type { CreditAccountView } from '@/lib/credits';
 
 type Variant = 'default' | 'minimal' | 'authenticated';
 
@@ -14,12 +15,7 @@ interface UserInfo {
   username: string;
   email: string | null;
   role: string;
-  usage: {
-    dailyCount: number;
-    dailyLimit: number;
-    isAdmin: boolean;
-    resetAt: string;
-  } | null;
+  account: CreditAccountView | null;
 }
 
 export default function Navbar({ variant = 'default' }: Props) {
@@ -42,7 +38,7 @@ export default function Navbar({ variant = 'default' }: Props) {
               username: d.username,
               email: d.email,
               role: d.role,
-              usage: d.usage,
+              account: d.account ?? null,
             });
           } else {
             setUser(null);

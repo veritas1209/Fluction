@@ -10,6 +10,7 @@ import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
 import GeneratedImageAccess from '@/models/GeneratedImageAccess';
 import { applyWatermark, buildPayload } from '@/lib/watermark';
+import { readOriginal, readBoundedImage } from '@/lib/original-store';
 
 const LB_URL = process.env.LB_URL || 'http://172.141.0.208:8000';
 const LB_SHARED_TOKEN = process.env.LB_SHARED_TOKEN || '';
@@ -50,6 +51,7 @@ export async function GET(req: NextRequest) {
     node: string;
   } | null = null;
   let promptForWatermark = '';
+  let originalStored = false;
   try {
     await connectDB();
     const [userDoc, access] = await Promise.all([
@@ -60,10 +62,13 @@ export async function GET(req: NextRequest) {
         expiresAt: { $gt: new Date() },
       }).lean<{
         promptHash: string;
+        originalStored?: boolean;
         images: Array<{ filename: string; subfolder: string; type: string; node: string }>;
       }>(),
     ]);
-    isAdmin = userDoc?.role === 'admin';
+    if (!userDoc) return notFound();
+    isAdmin = userDoc.role === 'admin';
+    originalStored = access?.originalStored === true;
     imageLocation = access?.images?.[imageIndex] ?? null;
     promptForWatermark = access?.promptHash ?? '';
   } catch {
@@ -83,14 +88,17 @@ export async function GET(req: NextRequest) {
   const imageUrl = `${LB_URL}/image?${params}`;
 
   try {
-    const res = await fetch(imageUrl, {
+    const local = originalStored ? await readOriginal(jobId, imageIndex) : null;
+    if (originalStored && !local) return notFound();
+    const res = local ? null : await fetch(imageUrl, {
       headers: LB_SHARED_TOKEN ? { 'X-LB-Token': LB_SHARED_TOKEN } : {},
       cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) return notFound();
+    if (res && !res.ok) return notFound();
 
-    const buffer = Buffer.from(await res.arrayBuffer());
-    const contentType = res.headers.get('content-type') || 'image/png';
+    const buffer = local || await readBoundedImage(res!);
+    const contentType = local ? 'image/png' : res!.headers.get('content-type') || 'image/png';
 
     // ─── admin이면 raw 그대로, 일반 사용자는 워터마크 적용 ───
     let finalBuffer: Buffer = buffer;
@@ -108,7 +116,8 @@ export async function GET(req: NextRequest) {
     return new NextResponse(new Uint8Array(finalBuffer), {
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': 'private, max-age=3600',
+        'Cache-Control': 'private, no-store',
+        ...(searchParams.get('download') === '1' ? { 'Content-Disposition': `attachment; filename="fluction-${jobId}-${imageIndex}.png"` } : {}),
       },
     });
   } catch (error) {

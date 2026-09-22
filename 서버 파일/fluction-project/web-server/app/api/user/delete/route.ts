@@ -6,6 +6,7 @@ import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
 import Generation from '@/models/Generation';
 import GeneratedImageAccess from '@/models/GeneratedImageAccess';
+import { removeOriginalHistory } from '@/lib/original-history';
 
 export async function POST(req: NextRequest) {
   try {
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '비밀번호가 일치하지 않습니다' }, { status: 401 });
     }
 
+    await removeOriginalHistory(payload.userId);
     await Promise.all([
       User.findByIdAndDelete(payload.userId),
       Generation.deleteMany({ userId: payload.userId }),

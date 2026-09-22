@@ -19,6 +19,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from review_queue import ReviewQueue, ReviewQueueBusy
 
 
 MODEL_PATH = os.getenv("MODERATION_MODEL_PATH", "/data/models/Qwen3Guard-Gen-0.6B")
@@ -37,6 +38,7 @@ Decision = Literal["allow", "block"]
 class ModerateRequest(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_INPUT_CHARS)
     request_id: str | None = Field(default=None, max_length=128)
+    review_priority: int = Field(default=0, ge=0, le=100)
 
 
 class ModerateResponse(BaseModel):
@@ -59,7 +61,11 @@ tokenizer = None
 model = None
 model_ready = False
 model_loaded_at = 0.0
-inference_semaphore = asyncio.Semaphore(PARALLEL_REQUESTS)
+review_queue = ReviewQueue(
+    PARALLEL_REQUESTS,
+    capacity=max(1, min(128, int(os.getenv("MODERATION_QUEUE_CAPACITY", "16")))),
+    wait_seconds=max(0.1, min(10, float(os.getenv("MODERATION_QUEUE_WAIT_SECONDS", "3")))),
+)
 cache_lock = threading.Lock()
 result_cache: OrderedDict[str, CachedDecision] = OrderedDict()
 metrics_lock = threading.Lock()
@@ -185,6 +191,9 @@ async def healthz(x_moderation_token: str | None = Header(default=None, alias="X
         "device": "cpu",
         "cpu_threads": CPU_THREADS,
         "parallel_requests": PARALLEL_REQUESTS,
+        "queue_waiting": len(review_queue.waiters),
+        "queue_active": review_queue.active,
+        "queue_rejected": review_queue.rejected,
         "loaded_at": model_loaded_at,
     }
 
@@ -220,8 +229,10 @@ async def moderate(
         )
 
     try:
-        async with inference_semaphore:
-            severity, categories = await asyncio.to_thread(run_inference, request.text)
+        severity, categories = await review_queue.run(
+            request.review_priority, lambda: asyncio.to_thread(run_inference, request.text))
+    except ReviewQueueBusy as error:
+        raise HTTPException(status_code=503, detail="Moderation is busy", headers={"Retry-After": "2"}) from error
     except Exception as error:
         with metrics_lock:
             metrics["errors_total"] += 1

@@ -1,48 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
+import { getCreditAccount } from '@/lib/credits-engine';
 import User from '@/models/User';
-import { getUsageInfo } from '@/lib/quota';
 
 export async function GET(req: NextRequest) {
+  const token = req.cookies.get('session')?.value;
+  if (!token) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+
+  let payload: { userId: string; username: string };
   try {
-    const token = req.cookies.get('session')?.value;
-    if (!token) {
-      return NextResponse.json({ error: '로그인이 필요합니다' }, { status: 401 });
-    }
+    payload = await verifyToken(token) as { userId: string; username: string };
+  } catch {
+    return NextResponse.json({ error: 'Invalid or expired session' }, { status: 401 });
+  }
 
-    const payload = await verifyToken(token) as { userId: string; username: string };
-
+  try {
     await connectDB();
     const user = await User.findById(payload.userId).lean<{
-      _id: unknown;
-      username: string;
-      email: string | null;
-      role: string;
-      totalCount: number;
-      createdAt: Date;
+      username: string; email: string | null; role: string; totalCount: number; createdAt: Date;
     }>();
-    if (!user) {
-      return NextResponse.json({ error: '사용자를 찾을 수 없습니다' }, { status: 401 });
-    }
-
-    const usage = await getUsageInfo(payload.userId);
-
+    if (!user) return NextResponse.json({ error: 'User not found' }, { status: 401 });
+    const account = await getCreditAccount(payload.userId);
     return NextResponse.json({
       userId: payload.userId,
       username: user.username,
       email: user.email,
-      role: user.role,
+      role: account.isAdmin ? 'admin' : account.membership.active ? 'pro' : 'user',
       totalCount: user.totalCount,
       createdAt: user.createdAt,
-      usage: usage ? {
-        dailyCount: usage.dailyCount,
-        dailyLimit: usage.dailyLimit,
-        isAdmin: usage.isAdmin,
-        resetAt: usage.resetAt,
-      } : null,
-    });
-  } catch {
-    return NextResponse.json({ error: '세션이 만료되었습니다' }, { status: 401 });
+      account,
+      credits: account,
+      proExpiresAt: account.membership.expiresAt,
+      usage: null,
+    }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    console.error('[auth/me]', error);
+    return NextResponse.json({ error: 'Unable to load account' }, { status: 503 });
   }
 }

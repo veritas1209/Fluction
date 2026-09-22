@@ -16,23 +16,26 @@ export async function PATCH(req: NextRequest) {
 
     const { email } = await req.json();
 
-    // 빈 문자열이면 null (이메일 제거)
-    const normalized = email && typeof email === 'string' && email.trim() !== ''
-      ? email.trim()
-      : null;
-
-    if (normalized !== null) {
-      const check = validateEmail(normalized);
-      if (!check.valid) {
-        return NextResponse.json({ error: check.error }, { status: 400 });
-      }
+    if (typeof email !== 'string' || !email.trim()) {
+      return NextResponse.json({ error: '계정 복구에 사용할 이메일을 입력해주세요' }, { status: 400 });
+    }
+    const normalized = email.trim().toLowerCase();
+    const check = validateEmail(normalized);
+    if (!check.valid) {
+      return NextResponse.json({ error: check.error }, { status: 400 });
     }
 
     await connectDB();
-    await User.findByIdAndUpdate(payload.userId, { email: normalized });
+    if (await User.exists({ emailNormalized: normalized, _id: { $ne: payload.userId } })) {
+      return NextResponse.json({ error: '이미 다른 계정에 등록된 이메일입니다' }, { status: 409 });
+    }
+    await User.findByIdAndUpdate(payload.userId, { email: normalized, emailNormalized: normalized });
 
     return NextResponse.json({ message: '이메일이 변경되었습니다', email: normalized });
-  } catch (error) {
+  } catch (error: unknown) {
+    if (typeof error === 'object' && error && 'code' in error && error.code === 11000) {
+      return NextResponse.json({ error: '이미 다른 계정에 등록된 이메일입니다' }, { status: 409 });
+    }
     console.error('Update email error:', error);
     return NextResponse.json({ error: '서버 오류' }, { status: 500 });
   }

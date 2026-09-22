@@ -7,6 +7,7 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
+    "test:flux2-profiles": "tsx --test scripts/test-flux2-profiles.ts",
     "generate:sphere-points": "node scripts/generate-sphere-points.mjs"
   },
   "dependencies": {

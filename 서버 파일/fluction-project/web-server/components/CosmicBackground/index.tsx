@@ -19,6 +19,8 @@ import styles from './cosmic.module.css';
 
 interface Props {
   position?: 'center' | 'right';
+  /** Stable, deterministic backdrop for image workspaces (no composited motion). */
+  still?: boolean;
 }
 
 interface StarData {
@@ -57,7 +59,7 @@ function generateStars(count: number, seed: number): StarData[] {
   return stars;
 }
 
-export default function CosmicBackground({ position = 'center' }: Props) {
+export default function CosmicBackground({ position = 'center', still = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const layer1Ref = useRef<HTMLDivElement>(null); // 먼 별
   const layer2Ref = useRef<HTMLDivElement>(null); // 중간 별
@@ -66,7 +68,7 @@ export default function CosmicBackground({ position = 'center' }: Props) {
   // 별 데이터 (마운트 시 한 번만 생성, deterministic)
   const isMobile = typeof window !== 'undefined' &&
     /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-  const total = isMobile ? 200 : 500;
+  const total = still ? 80 : isMobile ? 200 : 500;
   // 레이어별 분배: 먼 50%, 중간 30%, 가까운 20%
   const farCount = Math.floor(total * 0.5);
   const midCount = Math.floor(total * 0.3);
@@ -78,6 +80,7 @@ export default function CosmicBackground({ position = 'center' }: Props) {
 
   // 마우스가 움직인 뒤 레이어가 목표 위치에 도달할 때까지만 RAF를 사용한다.
   useEffect(() => {
+    if (still) return;
     let rafId = 0;
     let targetX = 0, targetY = 0;
     let currentX = 0, currentY = 0;
@@ -124,7 +127,7 @@ export default function CosmicBackground({ position = 'center' }: Props) {
       window.removeEventListener('mousemove', onMouseMove);
       cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [still]);
 
   // 위치 — 로그인 페이지일 땐 우측으로 이동 (구체와 동일)
   const offsetX = position === 'right' ? '20vw' : '0';
@@ -132,7 +135,7 @@ export default function CosmicBackground({ position = 'center' }: Props) {
   return (
     <div
       ref={containerRef}
-      className={styles.cosmos}
+      className={still ? `${styles.cosmos} ${styles.still}` : styles.cosmos}
       style={{
         // CSS variable로 X 오프셋 주입
         ['--cosmos-offset-x' as string]: offsetX,

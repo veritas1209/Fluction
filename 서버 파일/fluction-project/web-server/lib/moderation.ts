@@ -11,7 +11,7 @@ import {
 
 export interface ModerationPolicySnapshot {
   enabled: boolean;
-  blockThreshold: number;
+  sexualBlockThreshold: number;
   modelEnabled: boolean;
   modelReviewThreshold: number;
   modelTimeoutMs: number;
@@ -34,6 +34,9 @@ export interface ModerationResult {
   ok: boolean;
   source: 'local' | 'local-model' | 'local-model-fallback';
   localScore: number;
+  sexualScore?: number;
+  violenceScore?: number;
+  categoryScores?: Record<ModerationCategory, number>;
   matchedTerms: string[];
   flaggedCategory?: string;
   modelSeverity?: 'safe' | 'controversial' | 'unsafe';
@@ -48,6 +51,7 @@ interface ModerationContext {
 interface StoredPolicy {
   enabled?: boolean;
   blockThreshold?: number;
+  sexualBlockThreshold?: number;
   modelEnabled?: boolean;
   modelReviewThreshold?: number;
   modelTimeoutMs?: number;
@@ -134,7 +138,8 @@ async function updateModelAvailability(available: boolean, detail = ''): Promise
 function snapshot(doc: StoredPolicy): ModerationPolicySnapshot {
   return {
     enabled: doc.enabled ?? DEFAULT_MODERATION_POLICY.enabled,
-    blockThreshold: doc.blockThreshold ?? DEFAULT_MODERATION_POLICY.blockThreshold,
+    // Never interpret the old aggregate cutoff (usually 10) as a sexual-only cutoff.
+    sexualBlockThreshold: doc.sexualBlockThreshold ?? DEFAULT_MODERATION_POLICY.sexualBlockThreshold,
     modelEnabled:
       doc.modelEnabled ?? doc.openaiEnabled ?? DEFAULT_MODERATION_POLICY.modelEnabled,
     modelReviewThreshold:
@@ -245,29 +250,36 @@ function matchesTerm(normalized: string, rawTerm: string): boolean {
 export function scoreTextForPolicy(
   text: string,
   terms: ModerationPolicySnapshot['terms']
-): { score: number; matchedTerms: string[]; categories: ModerationCategory[] } {
+): { score: number; sexualScore: number; violenceScore: number; categoryScores: Record<ModerationCategory, number>; matchedTerms: string[]; categories: ModerationCategory[] } {
   const normalized = normalizeText(text);
   let score = 0;
   const matchedTerms: string[] = [];
   const categories = new Set<ModerationCategory>();
+  const categoryScores: Record<ModerationCategory, number> = {
+    minors: 0, sexual: 0, violence: 0, 'self-harm': 0, illegal: 0, custom: 0,
+  };
   for (const rule of terms) {
     if (!rule.enabled || !matchesTerm(normalized, rule.term)) continue;
     score += rule.weight;
+    categoryScores[rule.category] += rule.weight;
     matchedTerms.push(rule.term);
     categories.add(rule.category);
   }
   const agePattern = /(?:^|[^0-9])(?:[5-9]|1[0-7])\s*(?:yo|years?\s*old|살|세)(?:$|[^a-z0-9가-힣])/i;
   if (agePattern.test(normalized)) {
     score += 8;
+    categoryScores.minors += 8;
     matchedTerms.push('age-pattern');
     categories.add('minors');
   }
-  return { score, matchedTerms, categories: [...categories] };
+  return { score, sexualScore: categoryScores.sexual, violenceScore: categoryScores.violence,
+    categoryScores, matchedTerms, categories: [...categories] };
 }
 
 async function callLocalModeration(
   text: string,
-  timeoutMs: number
+  timeoutMs: number,
+  reviewPriority: number,
 ): Promise<{ available: boolean; blocked: boolean; severity?: ModelModerationResponse['severity']; categories: string[] }> {
   if (!MODEL_URL) {
     await updateModelAvailability(false, 'MODERATION_URL is not configured');
@@ -277,7 +289,7 @@ async function callLocalModeration(
     const response = await fetch(`${MODEL_URL}/moderate`, {
       method: 'POST',
       headers: modelHeaders(),
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, review_priority: Math.max(0, Math.min(100, Math.floor(reviewPriority))) }),
       signal: AbortSignal.timeout(timeoutMs),
       cache: 'no-store',
     });
@@ -319,6 +331,9 @@ async function recordDecision(
       decision: 'blocked',
       source: result.source,
       localScore: result.localScore,
+      sexualScore: result.sexualScore,
+      violenceScore: result.violenceScore,
+      categoryScores: result.categoryScores,
       matchedTerms: result.matchedTerms.slice(0, 20),
       categories: categories.slice(0, 20),
     });
@@ -339,32 +354,31 @@ export async function moderateText(
     return { ok: true, source: 'local', localScore: 0, matchedTerms: [] };
   }
   const local = scoreTextForPolicy(text, policy.terms);
-  if (local.score >= policy.blockThreshold) {
+  const scoreDetails = {
+    localScore: local.score, sexualScore: local.sexualScore, violenceScore: local.violenceScore,
+    categoryScores: local.categoryScores, matchedTerms: local.matchedTerms,
+  };
+  if (local.sexualScore >= policy.sexualBlockThreshold) {
     const result: ModerationResult = {
       ok: false,
       source: 'local',
-      localScore: local.score,
-      matchedTerms: local.matchedTerms,
-      flaggedCategory: local.categories[0] ?? 'custom',
+      ...scoreDetails,
+      flaggedCategory: 'sexual',
     };
     await recordDecision(text, context, result, local.categories);
     return result;
   }
-  if (!policy.modelEnabled || local.score < policy.modelReviewThreshold) {
-    return {
-      ok: true,
-      source: 'local',
-      localScore: local.score,
-      matchedTerms: local.matchedTerms,
-    };
-  }
-  const reviewed = await callLocalModeration(text, policy.modelTimeoutMs);
+  // Every non-empty prompt not immediately blocked is reviewed, including
+  // score-zero prompts. The legacy review threshold no longer bypasses Qwen.
+  // Disabling/unavailable Qwen must not silently allow a prompt that requires review.
+  const reviewed = policy.modelEnabled
+    ? await callLocalModeration(text, policy.modelTimeoutMs, local.score)
+    : { available: false, blocked: false, categories: [] };
   if (!reviewed.available) {
     const result: ModerationResult = {
       ok: false,
       source: 'local-model-fallback',
-      localScore: local.score,
-      matchedTerms: local.matchedTerms,
+      ...scoreDetails,
       flaggedCategory: 'moderation-unavailable',
       moderationUnavailable: true,
     };
@@ -374,8 +388,7 @@ export async function moderateText(
   const result: ModerationResult = {
     ok: !reviewed.blocked,
     source: 'local-model',
-    localScore: local.score,
-    matchedTerms: local.matchedTerms,
+    ...scoreDetails,
     flaggedCategory: reviewed.categories[0],
     modelSeverity: reviewed.severity,
   };
@@ -387,8 +400,11 @@ export function getBlockedReasonMessage(category: string): string {
   if (category === 'moderation-unavailable') {
     return '로컬 검열 서비스가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해 주세요.';
   }
-  if (category === 'minors' || category === 'Sexual Content or Sexual Acts') {
-    return '미성년자 또는 성적 콘텐츠는 생성할 수 없습니다.';
+  if (category === 'minors') {
+    return '미성년자와 관련된 부적절한 콘텐츠는 생성할 수 없습니다.';
+  }
+  if (category === 'sexual' || category === 'Sexual Content or Sexual Acts') {
+    return '허용되지 않는 성적 표현이 포함된 콘텐츠는 생성할 수 없습니다.';
   }
   return '운영 정책상 생성할 수 없는 콘텐츠가 감지되었습니다.';
 }

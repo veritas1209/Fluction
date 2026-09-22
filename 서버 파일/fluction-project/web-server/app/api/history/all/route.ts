@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
 import Generation from '@/models/Generation';
+import { removeOriginalHistory } from '@/lib/original-history';
 
 async function requireAuth(req: NextRequest) {
   const token = req.cookies.get('session')?.value;
@@ -23,6 +24,7 @@ export async function DELETE(req: NextRequest) {
 
   try {
     await connectDB();
+    await removeOriginalHistory(user.userId);
     const result = await Generation.deleteMany({ userId: user.userId });
     return NextResponse.json({ ok: true, deleted: result.deletedCount });
   } catch (error) {

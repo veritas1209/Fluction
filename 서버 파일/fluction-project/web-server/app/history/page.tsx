@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import CosmicBackground from '@/components/CosmicBackground';
 
@@ -21,6 +22,16 @@ interface HistoryItem {
   seed: number;
   thumbnail: string;
   createdAt: string;
+  profile?: 'turbo' | 'base-dev';
+  originalUrl?: string | null;
+  expiresAt?: string | null;
+  credits?: number | null;
+  creditStatus?: 'unknown' | 'pending' | 'charged' | 'exempt' | 'refunded';
+  generation?: {
+    profile?: 'turbo' | 'base-dev';
+    steps?: number;
+    credits?: number;
+  };
 }
 
 export default function HistoryPage() {
@@ -31,6 +42,9 @@ export default function HistoryPage() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [authChecking, setAuthChecking] = useState(true);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState(0);
 
   // 인증 확인
   useEffect(() => {
@@ -41,6 +55,8 @@ export default function HistoryPage() {
           router.replace('/login');
           return;
         }
+        const accountData = await res.json();
+        setTotalCount(Number.isFinite(accountData.totalCount) ? accountData.totalCount : 0);
         setAuthChecking(false);
       } catch {
         router.replace('/login');
@@ -60,6 +76,8 @@ export default function HistoryPage() {
       }
       const data = await res.json();
       setItems(data.items || []);
+      setHasMore(data.hasMore === true);
+      setNextOffset(data.nextOffset || 0);
       setSelected(new Set());
     } catch {
       setError('네트워크 오류');
@@ -68,6 +86,18 @@ export default function HistoryPage() {
       setLoading(false);
     }
   }, []);
+
+  const loadMore = async () => {
+    setWorking(true);
+    try {
+      const res = await fetch(`/api/history?offset=${nextOffset}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      setItems(previous => [...new Map([...previous, ...data.items].map(item => [item.id, item])).values()]);
+      setHasMore(data.hasMore === true); setNextOffset(data.nextOffset);
+    } catch { setError('추가 기록을 불러오지 못했습니다. 다시 시도해주세요.'); }
+    finally { setWorking(false); }
+  };
 
   useEffect(() => {
     if (!authChecking) loadItems();
@@ -138,6 +168,7 @@ export default function HistoryPage() {
 
   // 재생성 — /generate 페이지로 파라미터 전달
   const handleRegenerate = (item: HistoryItem) => {
+    const profile = item.generation?.profile ?? item.profile;
     const params = new URLSearchParams({
       prompt: item.prompt,
       ratio: item.ratio,
@@ -145,6 +176,7 @@ export default function HistoryPage() {
       steps: String(item.steps),
       seed: String(item.seed),
     });
+    if (profile) params.set('profile', profile);
     router.push(`/generate?${params}`);
   };
 
@@ -190,7 +222,7 @@ export default function HistoryPage() {
               MY HISTORY
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              생성 기록 · 최대 30개 보관 · 7일 후 자동 삭제
+              원본 보관 · FREE 7일 / PRO 30일 · 만료 전에 다운로드해주세요
             </p>
           </div>
 
@@ -260,7 +292,7 @@ export default function HistoryPage() {
             <div style={{ flex: 1 }} />
 
             <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-              {items.length} / 30 개
+              누적 {totalCount.toLocaleString('ko-KR')}회 · 표시 {items.length}개
             </span>
           </div>
 
@@ -307,6 +339,7 @@ export default function HistoryPage() {
               ))}
             </div>
           )}
+          {hasMore && <button className="btn-ghost" disabled={working} onClick={() => void loadMore()} style={{ marginTop: '1rem', width: '100%' }}>이전 기록 더 보기</button>}
         </div>
       </main>
     </>
@@ -328,6 +361,9 @@ function HistoryRow({
   isLast: boolean;
   disabled: boolean;
 }) {
+  const actualProfile = item.generation?.profile ?? item.profile;
+  const actualSteps = item.generation?.steps ?? item.steps;
+  const actualCredits = item.generation?.credits ?? item.credits;
   return (
     <div
       className="tech-list-row history-row"
@@ -392,8 +428,22 @@ function HistoryRow({
           {item.prompt}
         </p>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
-          {item.ratio} · {item.quality} · steps {item.steps} · seed {item.seed} · {formatRelative(item.createdAt)}
+          {actualProfile ? (actualProfile === 'base-dev' ? 'ADVANCED' : 'FAST') : '기존 모델 기록'} · {item.ratio} · {({ low: '낮음', medium: '표준', high: '높음' } as Record<string, string>)[item.quality] ?? item.quality} · Steps {actualSteps}
+          {' · '}Seed {item.seed} · {formatRelative(item.createdAt)}
         </p>
+        <Link href="/credit" style={{ display: 'inline-block', marginTop: '0.4rem', padding: '0.3rem 0', color: 'var(--accent-green-glow)', fontSize: '0.75rem', textDecoration: 'underline', textUnderlineOffset: '3px' }}>
+          {typeof actualCredits === 'number'
+            ? `사용 ${actualCredits.toLocaleString('ko-KR')} C${item.creditStatus === 'refunded' ? ' · 전액 반환' : item.creditStatus === 'exempt' ? ' · 관리자 면제' : ''}`
+            : item.creditStatus === 'pending' ? '크레딧 정산 중' : '사용 크레딧 · 기록 없음'}
+          {' '}<span aria-hidden="true">↗</span>
+        </Link>
+        {item.originalUrl && <div style={{ marginTop: '.35rem', fontSize: '.74rem', lineHeight: 1.7 }}>
+          <a href={item.originalUrl} style={{ color: 'var(--accent-green-glow)', textDecoration: 'underline' }}>원본 다운로드</a>
+          {item.expiresAt && <span style={{ marginLeft: '.5rem', color: new Date(item.expiresAt).getTime() - Date.now() < 2 * 86400_000 ? '#f1d799' : 'var(--text-muted)' }}>
+            {new Date(item.expiresAt).toLocaleDateString('ko-KR')}까지 보관
+            {new Date(item.expiresAt).getTime() - Date.now() < 2 * 86400_000 ? ' · 곧 만료됩니다. 지금 저장해주세요.' : ''}
+          </span>}
+        </div>}
       </div>
 
       {/* 재생성 버튼 */}

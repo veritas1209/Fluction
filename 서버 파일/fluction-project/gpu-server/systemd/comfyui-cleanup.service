@@ -1,11 +1,13 @@
 [Unit]
-Description=ComfyUI Output Image Cleanup
+Description=ComfyUI Output and Fluction Input Image Cleanup
 
 [Service]
 Type=oneshot
+# ComfyUI와 동일한 계정으로 업로드할 수 있도록 매 실행 시 소유권을 보장한다.
+ExecStartPre=/usr/bin/install -d -o user -g user -m 0755 /data/ComfyUI/input/fluction
 ExecStart=/usr/local/bin/cleanup-images.sh
 # 보안 강화
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/data/ComfyUI/output
+ReadWritePaths=/data/ComfyUI/output /data/ComfyUI/input
 PrivateTmp=true

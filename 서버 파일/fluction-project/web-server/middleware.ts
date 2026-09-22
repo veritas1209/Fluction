@@ -16,7 +16,7 @@ const ISSUER = 'limbus-app';
 const AUDIENCE = 'limbus-users';
 
 const PROTECTED_PATHS = ['/generate', '/mypage', '/history'];
-const GUEST_ONLY_PATHS = ['/login', '/register'];
+const GUEST_ONLY_PATHS = ['/login', '/register', '/recover'];
 
 // 공개키 캐싱 (모듈 스코프 - 미들웨어 인스턴스 동안 유지)
 let cachedPublicKey: CryptoKey | null = null;

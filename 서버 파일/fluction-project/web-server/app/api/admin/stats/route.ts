@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
+import CreditWallet from '@/models/CreditWallet';
 
 function notFound() {
   return new NextResponse(null, { status: 404 });
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
     const utcMidnight = new Date(kstMidnight.getTime() - 9 * 60 * 60 * 1000);
 
     // 병렬 쿼리
-    const [totalUsers, todayUsers, sumResult] = await Promise.all([
+    const [totalUsers, todayUsers, sumResult, creditResult, activeProUsers, nextPro] = await Promise.all([
       User.countDocuments({}),
       User.countDocuments({ createdAt: { $gte: utcMidnight } }),
       User.aggregate([
@@ -67,6 +68,15 @@ export async function GET(req: NextRequest) {
           },
         },
       ]),
+      CreditWallet.aggregate([{ $group: {
+        _id: null,
+        ordinary: { $sum: '$ordinaryBalance' },
+        pro: { $sum: '$proBalance' },
+        compensation: { $sum: '$compensationBalance' },
+      } }]),
+      CreditWallet.countDocuments({ membershipExpiresAt: { $gt: now } }),
+      CreditWallet.findOne({ membershipExpiresAt: { $gt: now } })
+        .sort({ membershipExpiresAt: 1 }).select('membershipExpiresAt').lean(),
     ]);
 
     const todayCount = sumResult[0]?.todayCount ?? 0;
@@ -77,6 +87,13 @@ export async function GET(req: NextRequest) {
       todayUsers,
       todayCount,
       totalCount,
+      credits: {
+        ordinary: creditResult[0]?.ordinary ?? 0,
+        pro: creditResult[0]?.pro ?? 0,
+        compensation: creditResult[0]?.compensation ?? 0,
+      },
+      activeProUsers,
+      nextProExpiry: nextPro?.membershipExpiresAt ?? null,
     });
   } catch (error) {
     console.error('[admin/stats]', error);

@@ -46,18 +46,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 이메일은 선택사항 — 입력된 경우에만 검증
-    if (email && email.trim() !== '') {
-      const emailCheck = validateEmail(email);
-      if (!emailCheck.valid) {
-        return NextResponse.json({ error: emailCheck.error }, { status: 400 });
-      }
+    if (typeof email !== 'string' || email.trim() === '') {
+      return NextResponse.json({ error: '계정 복구에 사용할 이메일을 입력해주세요' }, { status: 400 });
+    }
+    const emailCheck = validateEmail(email.trim().toLowerCase());
+    if (!emailCheck.valid) {
+      return NextResponse.json({ error: emailCheck.error }, { status: 400 });
     }
 
     // ─────── 2. 중복 검사 ───────
-    const existing = await User.findOne({ username });
+    const normalizedEmail = email.trim().toLowerCase();
+    const existing = await User.findOne({ $or: [
+      { username },
+      ...(normalizedEmail ? [{ emailNormalized: normalizedEmail }] : []),
+    ] });
     if (existing) {
-      return NextResponse.json({ error: '이미 존재하는 사용자입니다' }, { status: 409 });
+      return NextResponse.json({ error: existing.username === username
+        ? '이미 존재하는 사용자입니다'
+        : '이미 등록된 이메일입니다' }, { status: 409 });
     }
 
     // ─────── 3. 생성 ───────
@@ -66,7 +72,8 @@ export async function POST(req: NextRequest) {
     const user = await User.create({
       username,
       password: hashedPassword,
-      email: email && email.trim() !== '' ? email.trim() : null,
+      email: normalizedEmail,
+      emailNormalized: normalizedEmail,
       termsVersion: TERMS_VERSION,
       privacyVersion: PRIVACY_VERSION,
       termsAcceptedAt: acceptedAt,

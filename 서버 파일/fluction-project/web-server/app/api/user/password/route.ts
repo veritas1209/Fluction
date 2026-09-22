@@ -1,7 +1,7 @@
 // /api/user/password
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { verifyToken } from '@/lib/crypto/jwt';
+import { signToken, verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
 import { validatePassword } from '@/lib/validate';
@@ -46,9 +46,17 @@ export async function PATCH(req: NextRequest) {
 
     const hashed = await bcrypt.hash(newPassword, 12);
     user.password = hashed;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
 
-    return NextResponse.json({ message: '비밀번호가 변경되었습니다' });
+    const renewed = await signToken({
+      userId: user._id.toString(), username: user.username, sessionVersion: user.sessionVersion,
+    });
+    const response = NextResponse.json({ message: '비밀번호가 변경되었습니다' });
+    response.cookies.set('session', renewed, {
+      httpOnly: true, secure: true, sameSite: 'lax', maxAge: 60 * 60 * 24, path: '/',
+    });
+    return response;
   } catch (error) {
     console.error('Update password error:', error);
     return NextResponse.json({ error: '서버 오류' }, { status: 500 });

@@ -16,11 +16,13 @@ const GenerationSchema = new Schema({
   },
 
   // 프롬프트 및 설정
-  prompt:  { type: String, required: true, maxlength: 2000 },
+  prompt:  { type: String, required: true, validate: { validator: (value: string) => Array.from(value).length <= 2000, message: 'prompt exceeds 2000 Unicode code points' } },
   ratio:   { type: String, required: true, enum: ['1:1', '16:9', '9:16', '4:3', '3:4'] },
   quality: { type: String, required: true, enum: ['low', 'medium', 'high'] },
   steps:   { type: Number, required: true, min: 1, max: 100 },
   seed:    { type: Number, required: true },
+  requestId: { type: String, maxlength: 160 },
+  profile: { type: String, enum: ['turbo', 'base-dev'] },
 
   // 썸네일 (base64 PNG, 200×200 정도)
   thumbnail: { type: String, required: true },

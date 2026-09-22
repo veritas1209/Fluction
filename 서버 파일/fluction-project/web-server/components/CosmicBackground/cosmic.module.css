@@ -11,6 +11,37 @@
   background: #000;
 }
 
+/* The generation workspace uses one stationary backdrop. Large rotating
+   layers behind clipped backdrop-filter panels can lose tiles on mobile GPUs. */
+.still {
+  background:
+    radial-gradient(ellipse at 24% 22%, #00332c 0%, transparent 62%),
+    radial-gradient(ellipse at 74% 72%, #190c2d 0%, transparent 68%),
+    #02060a;
+}
+
+.still .colorShift,
+.still .meteorContainer {
+  display: none;
+}
+
+.still .orbit,
+.still .rotator,
+.still .parallaxLayer {
+  inset: 0;
+  transform: none !important;
+  animation: none !important;
+  will-change: auto;
+}
+
+.still .starTwinkle,
+.still .starShift,
+.still .starShiftTwinkle {
+  animation: none;
+  will-change: auto;
+  box-shadow: none;
+}
+
 /* ────────────────────────────────────────────────
    (L) 컬러 시프트 — 베이스 색 30초 사이클
    보라 → 청록 → 푸른빛 → 보라

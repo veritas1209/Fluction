@@ -4,28 +4,59 @@ import Navbar from '@/components/Navbar';
 import FluctionSphere from '@/components/FluctionSphere';
 import CosmicBackground from '@/components/CosmicBackground';
 import Link from 'next/link';
+import SpaceGallery, { type GalleryItem } from '@/components/SpaceGallery';
 import { useEffect, useRef, useState } from 'react';
 
 // ─── 갤러리 데이터 ───
-interface GalleryItem {
-  src: string;
-  prompt: string;
-}
-
 const galleryItems: GalleryItem[] = [
-  // 위 3개 — 캐주얼 한국어
-  { src: '/gallery/1.png', prompt: '신비로운 우주의 일출' },
-  { src: '/gallery/2.png', prompt: '사이버펑크 도시의 해커' },
-  { src: '/gallery/3.png', prompt: '귀여운 고양이 사진' },
-  // 아래 3개 — 전문 영어
-  { src: '/gallery/4.png', prompt: 'Intricate geometric mandala pattern, sacred geometry, vibrant colors, symmetrical design, fractal details, glowing edges, ultra detailed, digital art' },
-  { src: '/gallery/5.png', prompt: 'Cozy cafe interior on a rainy day, warm yellow lights, raindrops on window, steam rising from coffee cup, soft bokeh, cinematic lighting, photorealistic' },
-  { src: '/gallery/6.png', prompt: 'Massive crystal cave with a colossal dragon resting inside, glowing purple and blue crystals, mystical atmosphere, dramatic lighting, fantasy art, highly detailed, epic scale' },
+  {
+    "src": "/gallery/sunrise-v2.webp",
+    "thumbnail": "/gallery/sunrise-thumb-v2.webp",
+    "title": "신비로운 우주의 일출",
+    "language": "KO",
+    "prompt": "신비로운 우주의 일출"
+  },
+  {
+    "src": "/gallery/black-hole-v2.webp",
+    "thumbnail": "/gallery/black-hole-thumb-v2.webp",
+    "title": "빛을 삼키는 블랙홀",
+    "language": "EN",
+    "prompt": "A supermassive black hole suspended in deep space, a perfectly dark central silhouette surrounded by a brilliant white-gold accretion disk, gravitational lensing bending the disk into luminous arcs above and below the black hole, delicate amber filaments spiraling inward, sparse distant stars, deep navy and near-black background, physically inspired cinematic astrophotography, dramatic contrast, elegant centered composition, generous dark space around the subject, square composition, no text, no logos"
+  },
+  {
+    "src": "/gallery/dyson-sphere-v2.webp",
+    "thumbnail": "/gallery/dyson-sphere-thumb-v2.webp",
+    "title": "별을 감싸는 다이슨 스피어",
+    "language": "EN",
+    "prompt": "An immense partially constructed Dyson sphere surrounding a radiant sun, intricate dark metallic panels forming a spherical lattice with enormous open sections, golden starlight pouring through the gaps, tiny orbital structures revealing the overwhelming scale, subtle emerald navigation lights along the framework, viewed from far outside in deep space, believable hard science fiction engineering, cinematic lighting, highly detailed but clearly readable silhouette, restrained gold and emerald accents against a near-black background, square composition, no text, no logos"
+  },
+  {
+    "src": "/gallery/ringed-planet-v2.webp",
+    "thumbnail": "/gallery/ringed-planet-thumb-v2.webp",
+    "title": "고리 행성의 새벽",
+    "language": "EN",
+    "prompt": "A magnificent ringed exoplanet emerging from darkness, its pale icy atmosphere softly illuminated by a distant sun, enormous thin rings sweeping diagonally across the frame, fine bands of ice and dust catching silver and warm golden light, a subtle turquoise atmospheric rim along the planet's curved horizon, a tiny distant moon for scale, deep black space with sparse stars, realistic planetary photography, elegant minimal composition, cinematic contrast, the planet and rings comfortably framed, square composition, no text, no logos"
+  },
+  {
+    "src": "/gallery/spiral-galaxy-v2.webp",
+    "thumbnail": "/gallery/spiral-galaxy-thumb-v2.webp",
+    "title": "별빛이 흐르는 나선은하",
+    "language": "KO",
+    "prompt": "짙은 우주 한가운데, 밝은 중심을 감싸며 푸른 별빛이 소용돌이치는 거대한 나선은하"
+  },
+  {
+    "src": "/gallery/nebula-v2.webp",
+    "thumbnail": "/gallery/nebula-thumb-v2.webp",
+    "title": "별이 태어나는 성운",
+    "language": "KO",
+    "prompt": "푸른 별빛을 받아 청록색으로 빛나는 거대한 성운 속에서 새로운 별들이 태어나는 모습"
+  }
 ];
 
 export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [selectedGalleryIndex, setSelectedGalleryIndex] = useState<number | null>(null);
+  const galleryModalOpen = selectedGalleryIndex !== null;
   const lastGalleryTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -51,7 +82,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (selectedGalleryIndex === null) return;
+    if (!galleryModalOpen) return;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -72,7 +103,7 @@ export default function Home() {
       window.removeEventListener('keydown', onKeyDown);
       requestAnimationFrame(() => lastGalleryTriggerRef.current?.focus());
     };
-  }, [selectedGalleryIndex]);
+  }, [galleryModalOpen]);
 
   return (
     <>
@@ -155,30 +186,14 @@ export default function Home() {
         </section>
 
         {/* ─────────── GALLERY ─────────── */}
-        <section className="home-gallery-section">
-          <div style={{ maxWidth: '1200px', width: '100%', margin: '0 auto' }}>
-            <h2 className="home-gallery-heading">
-              GALLERY
-            </h2>
-            <p className="home-gallery-intro">
-              FLUCTION으로 만들어진 작품들
-            </p>
-
-            <div className="gallery-grid">
-              {galleryItems.map((item, i) => (
-                <GalleryCard
-                  key={i}
-                  item={item}
-                  index={i}
-                  onSelect={(trigger) => {
-                    lastGalleryTriggerRef.current = trigger;
-                    setSelectedGalleryIndex(i);
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-        </section>
+        <SpaceGallery
+          items={galleryItems}
+          modalOpen={selectedGalleryIndex !== null}
+          onSelect={(index, trigger) => {
+            lastGalleryTriggerRef.current = trigger;
+            setSelectedGalleryIndex(index);
+          }}
+        />
 
         {/* ─────────── FOOTER ─────────── */}
         <footer
@@ -457,85 +472,6 @@ export default function Home() {
           font-weight: 500;
           line-height: 1.75;
         }
-        .home-gallery-section {
-          min-height: 100svh;
-          padding: 6rem 1.5rem;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .home-gallery-heading {
-          margin: 0 0 .8rem;
-          text-align: center;
-          font-family: var(--font-audiowide), Audiowide, sans-serif;
-          font-size: clamp(2rem, 5vw, 3.5rem);
-          letter-spacing: .1em;
-        }
-        .home-gallery-intro {
-          margin-bottom: 4rem;
-          text-align: center;
-          color: rgba(211,209,224,.74);
-        }
-        .gallery-grid {
-          display: grid;
-          grid-template-columns: 1fr;
-          gap: 1.5rem;
-        }
-        .home-gallery-trigger {
-          appearance: none;
-          width: 100%;
-          padding: 0;
-          border: 0;
-          background: none;
-          color: inherit;
-          font-family: var(--font-body);
-          text-align: left;
-          cursor: zoom-in;
-        }
-        .home-gallery-image-box {
-          position: relative;
-          aspect-ratio: 1 / 1;
-          overflow: hidden;
-          border: 1px solid rgba(193,201,218,.22);
-          background: #080a12;
-          clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
-          transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
-        }
-        .home-gallery-image-box::after {
-          content: 'OPEN // VIEW';
-          position: absolute;
-          right: 12px;
-          bottom: 10px;
-          padding: .3rem .45rem;
-          background: rgba(2,4,9,.82);
-          color: rgba(255,255,255,.8);
-          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-          font-size: .58rem;
-          letter-spacing: .1em;
-        }
-        .home-gallery-trigger:hover .home-gallery-image-box {
-          transform: translateY(-4px);
-          border-color: rgba(167,139,250,.72);
-          box-shadow: 0 14px 50px rgba(73,43,139,.25);
-        }
-        .home-gallery-prompt {
-          min-height: 4em;
-          display: flex;
-          align-items: center;
-          margin-top: .7rem;
-          padding: .82rem .95rem;
-          border-left: 2px solid rgba(167,139,250,.68);
-          background: rgba(7,8,16,.74);
-          color: rgba(224,221,235,.78);
-          font-size: .84rem;
-          line-height: 1.5;
-        }
-        .home-gallery-prompt span {
-          display: -webkit-box;
-          overflow: hidden;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 3;
-        }
         .home-modal-backdrop {
           position: fixed;
           z-index: 1000;
@@ -687,17 +623,6 @@ export default function Home() {
           text-align: center;
           letter-spacing: .14em;
         }
-        @media (min-width: 640px) {
-          .gallery-grid {
-            grid-template-columns: repeat(2, 1fr);
-          }
-        }
-
-        @media (min-width: 900px) {
-          .gallery-grid {
-            grid-template-columns: repeat(3, 1fr);
-          }
-        }
         @media (max-width: 820px) {
           .home-feature-grid { grid-template-columns: 1fr; }
           .home-feature-unit { min-height: 220px; }
@@ -717,8 +642,7 @@ export default function Home() {
           .home-tech-button-ghost { width: min(100%, 230px); }
           .home-scroll-cue span { display: none; }
           .home-systems-header { align-items: flex-start; flex-direction: column; }
-          .home-section,
-          .home-gallery-section { padding-inline: 1rem; }
+          .home-section { padding-inline: 1rem; }
           .home-feature-unit { padding: 1.8rem 1.4rem; }
           .home-modal-backdrop { place-items: end center; padding: 0; }
           .home-modal-frame { --frame-cut: 16px; width: 100%; max-height: calc(100svh - env(safe-area-inset-top)); }
@@ -761,53 +685,6 @@ function FeatureUnit({
   );
 }
 
-// ─── 갤러리 카드 — 이미지 박스 + 프롬프트 박스 ───
-function GalleryCard({
-  item,
-  index,
-  onSelect,
-}: {
-  item: GalleryItem;
-  index: number;
-  onSelect: (trigger: HTMLButtonElement) => void;
-}) {
-  return (
-    <div
-      className="gallery-card fade-in-up"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '0.75rem',
-        animationDelay: `${index * 0.08}s`,
-        opacity: 0,
-      }}
-    >
-      <button
-        type="button"
-        className="home-gallery-trigger"
-        aria-label={`${item.prompt} 크게 보기`}
-        onClick={(event) => onSelect(event.currentTarget)}
-      >
-        <div className="home-gallery-image-box">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={item.src}
-            alt=""
-            loading="lazy"
-            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-            onError={(event) => {
-              (event.target as HTMLImageElement).style.display = 'none';
-            }}
-          />
-        </div>
-        <div className="home-gallery-prompt">
-          <span>{item.prompt}</span>
-        </div>
-      </button>
-    </div>
-  );
-}
-
 function GalleryModal({
   item,
   index,
@@ -827,7 +704,7 @@ function GalleryModal({
 
   useEffect(() => {
     closeButtonRef.current?.focus();
-  }, [index]);
+  }, []);
 
   return (
     <div
@@ -842,11 +719,24 @@ function GalleryModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="gallery-modal-title"
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab') return;
+          const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button');
+          const first = buttons[0];
+          const last = buttons[buttons.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+        }}
       >
         <header className="home-modal-header">
           <div>
             <div className="home-modal-eyebrow">VISUAL ARCHIVE // {String(index + 1).padStart(2, '0')}</div>
-            <h3 id="gallery-modal-title" className="home-modal-title">{item.prompt}</h3>
+            <h3 id="gallery-modal-title" className="home-modal-title">{item.title}</h3>
           </div>
           <button
             ref={closeButtonRef}
@@ -862,7 +752,7 @@ function GalleryModal({
         <div className="home-modal-body">
           <div className="home-modal-image-bay">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={item.src} alt={item.prompt} />
+            <img key={item.src} src={item.src} alt={item.title} width={1024} height={1024} decoding="async" />
           </div>
           <aside className="home-modal-telemetry">
             <div className="home-telemetry-label">PROMPT DATA</div>

@@ -50,20 +50,23 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json() as Record<string, unknown>;
-    const blockThreshold = Number(body.blockThreshold);
+    if (body.sexualBlockThreshold === undefined) {
+      return NextResponse.json({ error: '검열 점수 체계가 변경되었습니다. 새로고침 후 다시 저장해주세요.' }, { status: 409 });
+    }
+    const sexualBlockThreshold = Number(body.sexualBlockThreshold);
     const modelReviewThreshold = Number(body.modelReviewThreshold);
     const modelTimeoutMs = Number(body.modelTimeoutMs);
 
-    if (!Number.isFinite(blockThreshold) || blockThreshold < 1 || blockThreshold > 1000) {
-      return NextResponse.json({ error: '차단 점수는 1~1000이어야 합니다.' }, { status: 400 });
+    if (!Number.isInteger(sexualBlockThreshold) || sexualBlockThreshold < 1 || sexualBlockThreshold > 1000) {
+      return NextResponse.json({ error: '선정성 즉시 차단 점수는 1~1000의 정수여야 합니다.' }, { status: 400 });
     }
     if (
-      !Number.isFinite(modelReviewThreshold)
+      !Number.isInteger(modelReviewThreshold)
       || modelReviewThreshold < 0
-      || modelReviewThreshold >= blockThreshold
+      || modelReviewThreshold >= sexualBlockThreshold
     ) {
       return NextResponse.json(
-        { error: '로컬 AI 검토 점수는 0 이상, 차단 점수 미만이어야 합니다.' },
+        { error: '로컬 AI 검토 점수는 0 이상, 선정성 즉시 차단 점수 미만의 정수여야 합니다.' },
         { status: 400 }
       );
     }
@@ -108,7 +111,7 @@ export async function PUT(req: NextRequest) {
           enabled: body.enabled !== false,
           adminBypass: body.adminBypass === true,
           modelEnabled: body.modelEnabled !== false,
-          blockThreshold: Math.round(blockThreshold),
+          sexualBlockThreshold,
           modelReviewThreshold: Math.round(modelReviewThreshold),
           modelTimeoutMs: Math.round(modelTimeoutMs),
           terms,

@@ -4,21 +4,27 @@
 // 데스크탑: 항상 펼쳐진 사이드바
 // 모바일: 좌측 슬라이드 인 + 오버레이
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Ratio, Quality,
   RESOLUTION_PRESETS,
 } from '@/lib/workflow';
+import { PublicGenerationProfile } from '@/lib/generation-profile';
+import type { CreditAccountView } from '@/lib/credits';
 
 export interface GenParams {
   ratio: Ratio;
   quality: Quality;
+  profile: PublicGenerationProfile['id'];
   steps: number;
   seed: string;   // 빈 문자열이면 랜덤
 }
 
 interface Props {
   params: GenParams;
+  profiles: PublicGenerationProfile[];
+  account: CreditAccountView | null;
   onChange: (params: GenParams) => void;
   mobileOpen: boolean;
   onMobileClose: () => void;
@@ -26,31 +32,127 @@ interface Props {
 
 const RATIOS: Ratio[] = ['1:1', '16:9', '9:16', '4:3', '3:4'];
 const QUALITIES: { value: Quality; label: string }[] = [
-  { value: 'low',    label: 'Low'    },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high',   label: 'High'   },
+  { value: 'low',    label: '낮음' },
+  { value: 'medium', label: '표준' },
+  { value: 'high',   label: '높음' },
 ];
 
-export default function GenerationPanel({ params, onChange, mobileOpen, onMobileClose }: Props) {
+export default function GenerationPanel({ params, profiles, account, onChange, mobileOpen, onMobileClose }: Props) {
+  const profile = profiles.find((item) => item.id === params.profile) ?? null;
+  const [portalReady, setPortalReady] = useState(false);
+  const [proModalOpen, setProModalOpen] = useState(false);
+  const proModalRef = useRef<HTMLDivElement>(null);
+  const lockedTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => setPortalReady(true), []);
+
+  const closeProModal = useCallback(() => {
+    setProModalOpen(false);
+    window.requestAnimationFrame(() => lockedTriggerRef.current?.focus());
+  }, []);
+
   // ESC로 모바일 패널 닫기
   useEffect(() => {
     if (!mobileOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onMobileClose();
+      if (e.key === 'Escape' && !proModalOpen) onMobileClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [mobileOpen, onMobileClose]);
+  }, [mobileOpen, onMobileClose, proModalOpen]);
+
+  useEffect(() => {
+    if (!proModalOpen) return;
+    const modal = proModalRef.current;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusable = () => Array.from(modal?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) ?? []);
+    window.requestAnimationFrame(() => focusable()[0]?.focus());
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeProModal();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = focusable();
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.body.style.overflow = previousBodyOverflow;
+    };
+  }, [closeProModal, proModalOpen]);
 
   // 패널 본문 렌더링
   const panel = (
     <div className="panel-inner">
       <div className="panel-status" aria-hidden="true">
-        <span>GENERATION CONTROL</span>
-        <span>ONLINE</span>
+        <span>생성 설정</span>
+        <span>준비 완료</span>
       </div>
+      <Section title="생성 방식">
+        <div className="model-options" role="radiogroup" aria-label="생성 모델">
+          {profiles.map((item) => {
+            const advanced = item.id === 'base-dev';
+            const locked = advanced && !account?.canUseAdvanced;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role={locked ? undefined : 'radio'}
+                aria-checked={locked ? undefined : params.profile === item.id}
+                aria-haspopup={locked ? 'dialog' : undefined}
+                aria-label={locked ? 'ADVANCED · 프로 이용 안내 열기' : undefined}
+                aria-controls={locked ? 'pro-model-lock-dialog' : undefined}
+                onClick={(event) => {
+                  if (locked) {
+                    lockedTriggerRef.current = event.currentTarget;
+                    setProModalOpen(true);
+                    return;
+                  }
+                  onChange({ ...params, profile: item.id, steps: item.defaultSteps });
+                }}
+                className={`model-option ${params.profile === item.id ? 'active' : ''} ${locked ? 'locked' : ''}`}
+              >
+                <span className="model-option-copy">
+                  <strong>{item.id === 'turbo' ? 'FAST' : 'ADVANCED'}</strong>
+                  <small>{item.id === 'turbo' ? '빠르게 만들기 · 100 크레딧' : '세밀하게 조절 · 150 크레딧부터'}</small>
+                </span>
+                <span className={`model-access ${advanced ? 'pro' : ''} ${locked ? 'locked' : ''}`}>
+                  {locked && (
+                    <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none">
+                      <rect x="3" y="7" width="10" height="7" rx="1" stroke="currentColor" strokeWidth="1.5" />
+                      <path d="M5 7V5a3 3 0 0 1 6 0v2" stroke="currentColor" strokeWidth="1.5" />
+                    </svg>
+                  )}
+                  {advanced ? 'PRO' : 'FREE'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Divider />
       {/* ─── 비율 ─── */}
-      <Section title="비율 (Ratio)">
+      <Section title="화면 비율">
         <div className="grid-3">
           {RATIOS.map((r) => (
             <button
@@ -68,7 +170,7 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
       <Divider />
 
       {/* ─── 해상도 ─── */}
-      <Section title="해상도 (Quality)">
+      <Section title="해상도">
         <div className="grid-3">
           {QUALITIES.map((q) => {
             const dim = RESOLUTION_PRESETS[params.ratio][q.value];
@@ -97,26 +199,34 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
       {/* ─── Steps ─── */}
       <Section title="Steps">
         <div className="steps-row">
-          <span className="steps-value">{params.steps}</span>
+          <span className="steps-value">{params.steps}회</span>
         </div>
-        <input
-          type="range"
-          min={10}
-          max={40}
-          value={params.steps}
-          onChange={(e) => onChange({ ...params, steps: parseInt(e.target.value) })}
-          className="slider"
-        />
-        <div className="range-labels">
-          <span>10</span>
-          <span>40</span>
-        </div>
+        {profile?.fixedSteps ? (
+          <div className="fixed-step-track" aria-label={`${profile.defaultSteps}단계 고정`}>
+            <span />
+          </div>
+        ) : (
+          <>
+            <input
+              type="range"
+              aria-label="다듬기 횟수"
+              min={profile?.minSteps ?? params.steps}
+              max={profile?.maxSteps ?? params.steps}
+              value={params.steps}
+              disabled={!profile}
+              onChange={(e) => onChange({ ...params, steps: parseInt(e.target.value) })}
+              className="slider"
+            />
+            <div className="range-labels">
+              <span>{profile?.minSteps ?? '-'}</span>
+              <span>{profile?.maxSteps ?? '-'}</span>
+            </div>
+          </>
+        )}
         <p className="hint">
-          높을수록 품질↑ 속도↓
+          {profile?.fixedSteps ? '빠른 생성은 8회로 고정돼요.' : '기본 28회 · 초과 시 1회당 10 크레딧'}
         </p>
       </Section>
-
-      <Divider />
 
       {/* ─── Seed ─── */}
       <Section title="Seed">
@@ -125,7 +235,8 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
-            placeholder="비워두면 매번 랜덤"
+            placeholder="비워두면 자동 선택"
+            aria-label="그림 고정 번호"
             value={params.seed}
             onChange={(e) => {
               // 숫자만 허용
@@ -138,14 +249,14 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           <button
             onClick={() => onChange({ ...params, seed: String(Math.floor(Math.random() * 1_000_000_000)) })}
             className="dice-btn"
-            title="랜덤 seed 생성"
-            aria-label="랜덤 seed"
+            title="번호 무작위 선택"
+            aria-label="번호 무작위 선택"
           >
             🎲
           </button>
         </div>
         <p className="hint">
-          같은 seed + 프롬프트 → 같은 결과
+          같은 번호와 설명, 설정을 쓰면 비슷한 결과를 만들 수 있어요.
         </p>
       </Section>
     </div>
@@ -179,6 +290,34 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
         {panel}
       </aside>
 
+      {portalReady && proModalOpen && createPortal(
+        <div className="pro-lock-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) closeProModal();
+        }}>
+          <div
+            ref={proModalRef}
+            id="pro-model-lock-dialog"
+            className="pro-lock-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pro-lock-title"
+            aria-describedby="pro-lock-description"
+          >
+            <div className="pro-lock-signal" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="none">
+                <rect x="3" y="7" width="10" height="7" rx="1" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M5 7V5a3 3 0 0 1 6 0v2" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+              <span>프로 멤버십 전용</span>
+            </div>
+            <h2 id="pro-lock-title">ADVANCED</h2>
+            <p id="pro-lock-description">프로 멤버십 이용 기간에만 선택할 수 있습니다.</p>
+            <button type="button" className="pro-lock-confirm" onClick={closeProModal}>확인</button>
+          </div>
+        </div>,
+        document.body,
+      )}
+
       <style jsx>{`
         /* ────────────────────────────────
            패널 본문 (데탑/모바일 공통)
@@ -198,7 +337,7 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           padding-bottom: 0.8rem;
           border-bottom: 1px solid rgba(0, 255, 106, 0.52);
           color: var(--accent-green-glow);
-          font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+          font-family: var(--font-body);
           font-size: 0.62rem;
           letter-spacing: 0.11em;
         }
@@ -255,7 +394,7 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           inset: 0;
           background: rgba(0, 0, 0, 0.55);
           backdrop-filter: blur(4px);
-          z-index: 40;
+          z-index: 60;
           animation: fadeIn 0.2s ease-out;
         }
 
@@ -270,7 +409,7 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           -webkit-backdrop-filter: blur(16px);
           border-right: 1px solid rgba(139, 92, 246, 0.25);
           overflow-y: auto;
-          z-index: 41;
+          z-index: 61;
           transform: translateX(-100%);
           transition: transform 0.25s ease-out;
           padding-top: 0;
@@ -370,6 +509,11 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           color: var(--text-primary);
         }
 
+        :global(.option-btn:disabled) {
+          cursor: not-allowed;
+          opacity: 0.38;
+        }
+
         :global(.option-btn.active) {
           background: linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(109, 40, 217, 0.2));
           border-color: var(--accent-violet);
@@ -393,7 +537,9 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
         /* Steps 슬라이더 */
         :global(.steps-row) {
           display: flex;
-          justify-content: flex-end;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.75rem;
           margin-bottom: 0.4rem;
         }
 
@@ -401,6 +547,194 @@ export default function GenerationPanel({ params, onChange, mobileOpen, onMobile
           font-family: var(--font-audiowide), Audiowide, sans-serif;
           color: var(--accent-violet-glow);
           font-size: 1rem;
+        }
+
+        :global(.profile-label) {
+          color: var(--accent-green-glow);
+          font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+          font-size: 0.62rem;
+          letter-spacing: 0.04em;
+          text-align: right;
+        }
+
+        :global(.model-options) {
+          display: grid;
+          gap: 0.45rem;
+        }
+
+        :global(.model-option) {
+          display: flex;
+          min-height: 58px;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.7rem;
+          width: 100%;
+          padding: 0.65rem 0.7rem;
+          border: 1px solid var(--border-subtle);
+          background: rgba(3, 7, 15, 0.72);
+          color: var(--text-secondary);
+          font-family: var(--font-body);
+          text-align: left;
+          cursor: pointer;
+          clip-path: polygon(0 7px, 7px 0, 100% 0, 100% 100%, 0 100%);
+        }
+
+        :global(.model-option.active) {
+          border-color: rgba(0, 255, 106, 0.58);
+          background: linear-gradient(90deg, rgba(0, 255, 106, 0.1), transparent), rgba(9, 8, 22, 0.88);
+          box-shadow: inset 3px 0 var(--accent-green);
+        }
+
+        :global(.model-option.locked) {
+          border-color: rgba(222, 178, 72, 0.32);
+          cursor: pointer;
+        }
+
+        :global(.model-option.locked:hover) {
+          border-color: rgba(235, 194, 91, 0.68);
+          background: linear-gradient(90deg, rgba(222, 178, 72, 0.07), transparent), rgba(3, 7, 15, 0.78);
+        }
+
+        :global(.model-option:focus-visible),
+        .close-btn:focus-visible,
+        :global(.option-btn:focus-visible),
+        :global(.dice-btn:focus-visible),
+        :global(.slider:focus-visible) {
+          outline: 2px solid var(--accent-green-glow);
+          outline-offset: 2px;
+        }
+
+        :global(.model-option-copy) {
+          display: grid;
+          gap: 0.18rem;
+          min-width: 0;
+        }
+
+        :global(.model-option-copy strong) {
+          color: var(--text-primary);
+          font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+          font-size: 0.68rem;
+          letter-spacing: 0.07em;
+        }
+
+        :global(.model-option-copy small) {
+          color: var(--text-muted);
+          font-size: 0.68rem;
+        }
+
+        :global(.model-access) {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.24rem;
+          flex: 0 0 auto;
+          padding: 0.15rem 0.34rem;
+          border: 1px solid rgba(0, 255, 106, 0.35);
+          color: var(--accent-green-glow);
+          font: 0.58rem/1.3 var(--font-body);
+          letter-spacing: 0.08em;
+        }
+
+        :global(.model-access.pro) {
+          border-color: rgba(188, 156, 255, 0.4);
+          color: var(--accent-violet-glow);
+        }
+
+        :global(.model-access.locked) {
+          border-color: rgba(235, 194, 91, 0.58);
+          color: #ebc25b;
+          box-shadow: 0 0 10px rgba(222, 178, 72, 0.12);
+        }
+
+        :global(.pro-lock-backdrop) {
+          position: fixed;
+          inset: 0;
+          z-index: 220;
+          display: grid;
+          place-items: center;
+          padding: 1rem;
+          background: rgba(1, 3, 9, 0.82);
+        }
+
+        :global(.pro-lock-dialog) {
+          position: relative;
+          width: min(420px, calc(100vw - 2rem));
+          max-height: calc(100dvh - 2rem);
+          overflow-y: auto;
+          padding: 1.35rem;
+          border: 1px solid rgba(235, 194, 91, 0.52);
+          background:
+            linear-gradient(rgba(235, 194, 91, 0.035) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(235, 194, 91, 0.035) 1px, transparent 1px),
+            linear-gradient(145deg, rgba(19, 16, 30, 0.99), rgba(5, 8, 16, 0.99));
+          background-size: 22px 22px, 22px 22px, auto;
+          box-shadow: 0 24px 70px rgba(0, 0, 0, 0.58), inset 3px 0 rgba(235, 194, 91, 0.72);
+          clip-path: polygon(0 12px, 12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+          color: var(--text-primary);
+          font-family: var(--font-body);
+        }
+
+        :global(.pro-lock-signal) {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          margin-bottom: 1rem;
+          color: #ebc25b;
+          font: 0.62rem/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
+          letter-spacing: 0.1em;
+        }
+
+        :global(.pro-lock-dialog h2) {
+          margin: 0 0 0.65rem;
+          color: var(--text-primary);
+          font: 0.92rem/1.25 var(--font-audiowide), Audiowide, sans-serif;
+          letter-spacing: 0.06em;
+        }
+
+        :global(.pro-lock-dialog p) {
+          margin: 0;
+          color: var(--text-secondary);
+          font-size: 0.86rem;
+          line-height: 1.65;
+        }
+
+        :global(.pro-lock-confirm) {
+          display: block;
+          width: 100%;
+          margin-top: 1.2rem;
+          padding: 0.65rem 0.8rem;
+          border: 1px solid rgba(0, 255, 106, 0.52);
+          background: rgba(0, 255, 106, 0.09);
+          color: var(--accent-green-glow);
+          cursor: pointer;
+          font: 0.72rem/1.2 var(--font-body);
+          letter-spacing: 0.05em;
+        }
+
+        :global(.pro-lock-confirm:hover) { background: rgba(0, 255, 106, 0.15); }
+        :global(.pro-lock-confirm:focus-visible) {
+          outline: 2px solid var(--accent-green-glow);
+          outline-offset: 3px;
+        }
+
+        :global(.fixed-step-track) {
+          position: relative;
+          height: 4px;
+          margin: 0.55rem 0 0.2rem;
+          border-radius: 999px;
+          background: linear-gradient(90deg, var(--accent-violet), var(--accent-green));
+          box-shadow: 0 0 12px rgba(139, 92, 246, 0.3);
+        }
+
+        :global(.fixed-step-track span) {
+          position: absolute;
+          top: 50%;
+          right: 0;
+          width: 14px;
+          height: 14px;
+          border: 2px solid #fff;
+          border-radius: 50%;
+          background: var(--accent-green);
+          transform: translateY(-50%);
         }
 
         :global(.slider) {

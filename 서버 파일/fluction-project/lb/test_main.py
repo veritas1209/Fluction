@@ -7,6 +7,7 @@ from pathlib import Path
 
 _IMPORT_DIR = tempfile.TemporaryDirectory()
 os.environ["BROKER_PATH"] = str(Path(_IMPORT_DIR.name) / "import.db")
+os.environ["ASSET_DIR"] = str(Path(_IMPORT_DIR.name) / "assets")
 os.environ["GPU_SERVERS"] = ""
 
 import main  # noqa: E402
@@ -74,6 +75,44 @@ class LoadBalancerRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(job["state"], "done")
         self.assertEqual(job["priority"], 20)
+
+    def test_asset_placeholder_replacement_is_exact(self):
+        workflow = {
+            "4": {"inputs": {"image": "__FLUCTION_ASSET_0__"}},
+            "note": "__FLUCTION_ASSET_0___suffix",
+        }
+        hydrated, used = main.replace_asset_placeholders(
+            workflow,
+            {"__FLUCTION_ASSET_0__": "fluction/job-0.png"},
+        )
+        self.assertEqual(hydrated["4"]["inputs"]["image"], "fluction/job-0.png")
+        self.assertEqual(hydrated["note"], "__FLUCTION_ASSET_0___suffix")
+        self.assertEqual(used, {"__FLUCTION_ASSET_0__"})
+
+
+    async def test_submit_idempotency_returns_same_job_and_lookup(self):
+        key, fingerprint = "4" * 64, "5" * 64
+        request = main.GenerateRequest(
+            prompt={"same": True}, priority=10,
+            idempotency_key=key, request_fingerprint=fingerprint,
+        )
+        first = await main.submit_job(request, None)
+        second = await main.submit_job(request, None)
+        self.assertEqual(first["job_id"], second["job_id"])
+        found = await main.get_job_by_request(key, None)
+        self.assertEqual(found["job_id"], first["job_id"])
+
+    async def test_submit_idempotency_mismatch_returns_conflict(self):
+        from fastapi import HTTPException
+        key = "6" * 64
+        await main.submit_job(main.GenerateRequest(
+            prompt={"one": True}, idempotency_key=key, request_fingerprint="7" * 64,
+        ), None)
+        with self.assertRaises(HTTPException) as caught:
+            await main.submit_job(main.GenerateRequest(
+                prompt={"two": True}, idempotency_key=key, request_fingerprint="8" * 64,
+            ), None)
+        self.assertEqual(caught.exception.status_code, 409)
 
 
 if __name__ == "__main__":

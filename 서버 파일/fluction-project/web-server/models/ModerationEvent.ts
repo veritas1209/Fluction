@@ -10,6 +10,15 @@ const ModerationEventSchema = new Schema({
     required: true,
   },
   localScore: { type: Number, required: true },
+  sexualScore: { type: Number, min: 0 },
+  violenceScore: { type: Number, min: 0 },
+  categoryScores: {
+    type: new Schema({
+      minors: Number, sexual: Number, violence: Number,
+      'self-harm': Number, illegal: Number, custom: Number,
+    }, { _id: false }),
+    required: false,
+  },
   matchedTerms: { type: [String], default: [] },
   categories: { type: [String], default: [] },
   createdAt: { type: Date, default: Date.now },

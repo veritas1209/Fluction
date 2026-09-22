@@ -87,14 +87,22 @@ LB는 외부 Redis 없이 `/var/lib/fluction-lb/broker.db`에 자체 우선순�
 
 GPU 서비스는 `tee` 파일 로그를 제거하고 journald로 단일화했다. 두 슬롯을 한 번에 내리지 말고 한 개씩 적용한다.
 
+텍스트→이미지 워크플로는 FLUX.2 전용 `EmptyFlux2LatentImage`와 `Flux2Scheduler`를 사용한다. `flux2_dev_fp8mixed.safetensors`는 `UNETLoader.weight_dtype=default`로 읽어 파일 내부의 혼합정밀도 구성을 보존하고, text encoder는 `mistral_3_small_flux2_bf16.safetensors`, sampler는 Euler를 유지한다. 브라우저는 프롬프트와 비율·품질·step·seed·공개 profile ID만 전달하고 Web이 허용된 노드로 워크플로를 구성하므로 임의 ComfyUI 노드를 주입할 수 없다.
+
+기본 `FLUX2_PROFILE=turbo`는 fal의 공식 ComfyUI 워크플로에 맞춰 기존 32B dev 모델 뒤에 `LoraLoaderModelOnly`로 `Flux_2-Turbo-LoRA_comfyui.safetensors`를 strength 1.0으로 연결한다. guidance 4.0, `Flux2Scheduler`, Euler를 사용하며 step은 8로 고정한다. Diffusers 예제의 별도 custom sigma/guidance 설정을 ComfyUI 그래프에 중복 적용하지 않는다. LoRA는 각 GPU의 `/data/ComfyUI/models/loras/`에 설치하며 공식 파일의 크기는 2.76GB, SHA-256은 `011487390b8020baf22a9d543930c90d74a4809b7241bee6b0622777b17b413b`이다. 기존 모델 파일은 덮어쓰거나 지우지 않는다.
+
+즉시 모델 롤백은 Web의 `/etc/fluction/web.env`에서 `FLUX2_PROFILE=base-dev`로 바꾸고 Next.js만 재시작한다. 이 profile은 LoRA 없이 기존 guidance 4.0, 기본 28 step, 허용 범위 10~40을 복원한다. `/api/generate/config`는 현재 profile과 step 범위를 `Cache-Control: no-store`로 반환하며, profile 전환 전에 열린 오래된 브라우저가 호환되지 않는 step을 보내면 moderation/쿼터 처리 전에 400으로 거절한다.
+
+이미지→이미지 편집은 동일한 FLUX.2 모델을 사용한다. Web은 드래그 앤 드롭·파일 선택·클립보드 이미지 붙여넣기를 지원하고, JPEG/PNG/WebP 원본을 최대 15MB·16MP로 제한한 뒤 `sharp`로 EXIF를 제거한 PNG로 정규화한다. LB는 이를 `/var/lib/fluction-lb/uploads`에 임시 저장한 후 실제 작업에 배정된 GPU의 `/upload/image`로 전달한다. 워크플로는 `LoadImage → ImageScaleToTotalPixels → VAEEncode → ReferenceLatent`로 참조 조건을 만들며, 완료·실패 후 LB 원본을 즉시 지우고 고아 파일은 1시간 뒤 정리한다. 각 GPU의 `/data/ComfyUI/input/fluction`도 `comfyui-cleanup.timer`가 1시간 뒤 정리한다.
+
 ## 6. 검열 처리 순서
 
 1. 프롬프트를 NFKC와 공백 기준으로 정규화한다.
-2. 활성 단어마다 한 번씩 가중치를 합산한다.
-3. 즉시 차단 점수 이상이면 AI 모델을 호출하지 않고 차단한다.
-4. 로컬 AI 검토 점수 이상인 경우에만 GPU 서버의 CPU 메모리에 상주하는 `Qwen3Guard-Gen-0.6B`를 호출한다.
+2. 활성 단어마다 한 번씩 분류별 가중치를 합산한다. 선정성·폭력성·미성년자 등 서로 다른 분류를 즉시 차단 점수에 섞지 않는다.
+3. 선정성(`sexual`) 점수만 기본 15점 이상이면 AI 모델을 호출하지 않고 차단한다. 이전 정책의 합산 `blockThreshold` 값은 사용하지 않으며, 새 `sexualBlockThreshold`가 없는 기존 문서는 15점을 적용한다. 기존 단어·가중치·활성 설정은 보존한다.
+4. 즉시 차단되지 않은 요청에서 폭력·무기(`violence`) 또는 학생·나이 등 미성년자(`minors`) 신호가 있으면 점수 크기와 관계없이 `Qwen3Guard-Gen-0.6B`가 맥락을 검토한다. 그 외 요청은 기존 로컬 AI 검토 점수 기준을 적용한다.
 5. Qwen3Guard의 `Unsafe`만 차단하고 `Safe`와 `Controversial`은 생성한다.
-6. Qwen3Guard timeout 또는 장애 시 검토 구간 요청만 HTTP 503으로 일시 거절한다. 로컬 점수가 검토 기준 미만인 일반 요청은 계속 처리한다.
+6. Qwen3Guard 비활성화·timeout·장애 시 검토가 필요한 요청은 HTTP 503으로 일시 거절하며 크레딧 예약 전에 반환한다. 검토 대상이 아닌 일반 요청은 계속 처리한다. 전체 검열 비활성화와 명시적 관리자 우회 설정은 기존대로 유지한다.
 7. 차단 기록은 원문 대신 SHA-256 해시, 점수, 매칭 규칙, 분류만 30일 동안 저장한다.
 
 관리자 페이지에서 단어, 가중치, 분류, 차단 점수, 로컬 AI 검토 점수와 timeout을 변경할 수 있다. 단어별·분류별·전체 활성 상태는 편집 후 `변경사항 일괄 적용`으로 저장하며, `기본 정책 적용`은 사용자 정의 항목을 지우고 모든 기본 항목을 활성화한다.
@@ -122,6 +130,8 @@ sudo systemctl enable --now fluction-moderation
 - 이미지 API는 로그인 사용자와 작업 소유자가 일치하고 매핑이 만료되지 않은 경우에만 LB에서 이미지를 가져온다.
 - 관리자는 본인이 생성한 이미지의 워터마크만 우회할 수 있으며, 다른 사용자의 이미지에는 일반 API로 접근할 수 없다.
 - 소유권 확인, LB 조회 또는 워터마크 적용이 실패하면 원본을 반환하지 않고 404로 처리한다.
+- GPU 생성이나 LB 작업이 실패하면 동시성 슬롯만 해제하고 일일·누적 사용량은 증가시키지 않는다.
+- GPU 생성 후 브라우저 이미지 수신이 실패하면 최대 3회 재시도한다. 모두 실패한 작업은 10분 안에 이미지 접근 매핑을 원자적으로 폐기하고 일일·누적 사용량을 한 번만 환불한다.
 - 회원 탈퇴 시 생성 기록과 이미지 접근 매핑을 함께 삭제한다.
 
 ## 8. 모니터링 스택
@@ -137,7 +147,7 @@ sudo systemctl enable --now fluction-moderation
 - 현재는 `~/.ssh/fluction-monitoring` 전용 키로 Web 서버를 경유해 접속한다. Tailscale auth key를 별도로 발급한 경우에만 노드 이름을 `monitoring-server`로 설정해 직접 접속을 추가
 - 중앙 스택보다 먼저 node_exporter를 설치해 시작 시 자기 자신도 감시되게 한다.
 
-현재 수업의 통일된 관리자 비밀번호 정책에 따라 실제 `.env`의 `GRAFANA_ADMIN_PASSWORD`는 `openstack`으로 설정한다. 이 값은 Git 추적 파일이나 Compose YAML에 직접 넣지 않는다.
+Grafana 관리자 비밀번호는 실제 `.env` 또는 별도 런타임 비밀 파일에서만 설정한다. 값은 Git 추적 파일, Compose YAML, 운영 문서에 직접 기록하지 않는다.
 
 모니터링 서버:
 

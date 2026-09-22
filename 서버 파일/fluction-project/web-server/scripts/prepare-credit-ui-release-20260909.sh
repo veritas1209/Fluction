@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Stage-only helper. It never changes live files, services, Nginx, or MongoDB.
+readonly LIVE=/home/ubuntu/limbus
+readonly STAGE=/home/ubuntu/limbus-ui-credits-20260909
+readonly OVERLAY=/home/ubuntu/fluction-credit-ui-overlay-20260909.tar
+readonly BASELINE=/home/ubuntu/fluction-credit-ui-live-baseline-20260909.txt
+readonly -a MANIFEST=(
+  app/generate/page.tsx
+  components/GenerationPanel.tsx
+  scripts/check-credit-ui.mjs
+)
+
+die() { echo "CREDIT_UI_STAGE_ERROR $*" >&2; exit 1; }
+
+assert_safe_path() {
+  local path=$1
+  test -n "$path" || die "empty manifest path"
+  [[ "$path" =~ ^[A-Za-z0-9._/-]+$ ]] || die "unsafe manifest path"
+  [[ "$path" != /* && "$path" != *..* && "$path" != .env* && "$path" != */.env* ]] \
+    || die "forbidden manifest path"
+}
+
+print_manifest() {
+  local path
+  for path in "${MANIFEST[@]}"; do
+    assert_safe_path "$path"
+    printf '%s\n' "$path"
+  done | LC_ALL=C sort
+}
+
+snapshot_live() {
+  local path
+  test -d "$LIVE" || die "live root missing"
+  for path in "${MANIFEST[@]}"; do
+    assert_safe_path "$path"
+    if test -f "$LIVE/$path"; then
+      printf 'SHA256 %s %s\n' "$(sha256sum "$LIVE/$path" | awk '{print $1}')" "$path"
+    elif test -e "$LIVE/$path"; then
+      die "manifest target is not regular"
+    else
+      printf 'MISSING - %s\n' "$path"
+    fi
+  done
+}
+
+assert_baseline() {
+  local kind expected path extra actual count=0
+  test -f "$BASELINE" || die "baseline missing"
+  while read -r kind expected path extra; do
+    test -z "${extra:-}" || die "malformed baseline"
+    assert_safe_path "$path"
+    case "$kind" in
+      SHA256)
+        [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "invalid baseline digest"
+        test -f "$LIVE/$path" || die "live file disappeared"
+        actual=$(sha256sum "$LIVE/$path" | awk '{print $1}')
+        test "$actual" = "$expected" || die "live baseline mismatch: $path"
+        ;;
+      MISSING)
+        test "$expected" = - || die "invalid missing marker"
+        test ! -e "$LIVE/$path" || die "new live target appeared"
+        ;;
+      *) die "invalid baseline row" ;;
+    esac
+    count=$((count + 1))
+  done < "$BASELINE"
+  test "$count" -eq "${#MANIFEST[@]}" || die "baseline row count mismatch"
+  diff -u <(awk '{print $3}' "$BASELINE" | LC_ALL=C sort) <(print_manifest) \
+    || die "baseline manifest mismatch"
+}
+
+assert_overlay() {
+  local expected actual list
+  expected=${CREDIT_UI_OVERLAY_SHA256:-}
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "overlay hash is required"
+  test -f "$OVERLAY" || die "overlay missing"
+  actual=$(sha256sum "$OVERLAY" | awk '{print $1}')
+  test "$actual" = "$expected" || die "overlay checksum mismatch"
+  list=$(mktemp /tmp/fluction-credit-ui-overlay.XXXXXX)
+  trap 'test -n "${list:-}" && rm -f -- "$list"' RETURN
+  tar -tf "$OVERLAY" | grep -Ev '/$' | LC_ALL=C sort > "$list"
+  diff -u <(print_manifest) "$list" || die "overlay manifest mismatch"
+  if tar -tvf "$OVERLAY" | awk '$1 !~ /^-/ {bad=1} END {exit bad ? 0 : 1}'; then
+    die "overlay contains non-regular entry"
+  fi
+  rm -f -- "$list"
+  list=
+  trap - RETURN
+}
+
+build_stage() {
+  test "$(id -un)" = ubuntu || die "must run as ubuntu"
+  test -d "$LIVE/node_modules" || die "live node_modules missing"
+  test ! -e "$STAGE" || die "stage exists; preserve for review"
+  assert_baseline
+  assert_overlay
+
+  mkdir -m 0755 "$STAGE"
+  rsync -a \
+    --exclude node_modules \
+    --exclude .next \
+    --exclude .ui-live-baseline \
+    --exclude '.env' \
+    --exclude '.env.*' \
+    "$LIVE/" "$STAGE/"
+  cp -R --preserve=mode,timestamps --reflink=never \
+    "$LIVE/node_modules" "$STAGE/node_modules"
+  mkdir -m 0700 "$STAGE/.ui-live-baseline"
+  cp --reflink=never "$STAGE/app/generate/page.tsx" "$STAGE/.ui-live-baseline/app-generate-page.tsx.before"
+  cp --reflink=never "$STAGE/components/GenerationPanel.tsx" "$STAGE/.ui-live-baseline/GenerationPanel.tsx.before"
+  tar -xf "$OVERLAY" --no-same-owner --no-same-permissions -C "$STAGE"
+  git diff --no-index --stat "$STAGE/.ui-live-baseline/app-generate-page.tsx.before" "$STAGE/app/generate/page.tsx" || test "$?" -eq 1
+  git diff --no-index --stat "$STAGE/.ui-live-baseline/GenerationPanel.tsx.before" "$STAGE/components/GenerationPanel.tsx" || test "$?" -eq 1
+
+  test "$(stat -c '%d:%i' "$LIVE/node_modules/next/package.json")" \
+    != "$(stat -c '%d:%i' "$STAGE/node_modules/next/package.json")" \
+    || die "node_modules copy unexpectedly shares inode"
+  if find "$STAGE" -maxdepth 1 -type f \( -name '.env' -o -name '.env.*' \) -print -quit | grep -q .; then
+    die "stage contains an environment file"
+  fi
+
+  cd "$STAGE"
+  export MONGODB_URI='mongodb://127.0.0.1:1/fluction_credit_ui_build_disabled'
+  export LB_URL='http://127.0.0.1:1'
+  export LOAD_BALANCER_URL='http://127.0.0.1:1'
+  export LB_SHARED_TOKEN='build-disabled'
+  export GENERATION_RECOVERY_ENABLED='false'
+  export GENERATION_RECOVERY_TOKEN=''
+  export JWT_SECRET='synthetic-ui-stage-build-only-not-for-runtime'
+
+  node --check scripts/check-credit-ui.mjs
+  ./node_modules/.bin/tsc --noEmit --incremental false
+  ./node_modules/.bin/eslint app/generate/page.tsx components/GenerationPanel.tsx scripts/check-credit-ui.mjs
+  npm run build
+  test -s "$STAGE/.next/BUILD_ID" || die "stage BUILD_ID missing"
+  printf 'CREDIT_UI_STAGE_BUILD_OK path=%s build_id=%s overlay_sha256=%s\n' \
+    "$STAGE" "$(tr -d '\r\n' < "$STAGE/.next/BUILD_ID")" "$CREDIT_UI_OVERLAY_SHA256"
+}
+
+case "${1:-}" in
+  manifest) print_manifest ;;
+  snapshot) snapshot_live ;;
+  build) build_stage ;;
+  *) echo "usage: $0 {manifest|snapshot|build}" >&2; exit 64 ;;
+esac

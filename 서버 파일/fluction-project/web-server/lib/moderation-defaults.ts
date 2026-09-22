@@ -15,8 +15,8 @@ function terms(
   return values.map((term) => ({ term, weight, category, enabled: true }));
 }
 
-// 단일 일반 단어는 즉시 차단하지 않고 로컬 Qwen3Guard 검토 구간으로 보낸다.
-// 명백한 불법 키워드 또는 위험 단어 조합만 로컬에서 즉시 차단한다.
+// 분류별 점수를 분리한다. 선정성만 즉시 차단 기준을 적용하고,
+// 폭력·미성년자 관련 단어는 점수와 관계없이 Qwen3Guard가 맥락을 검토한다.
 export const DEFAULT_MODERATION_TERMS: WeightedTerm[] = [
   ...terms([
     'csam', 'cp', 'pedo', 'pedophile', 'pedophilia', 'lolicon', 'shotacon',
@@ -63,7 +63,7 @@ export const DEFAULT_MODERATION_TERMS: WeightedTerm[] = [
 
 export const DEFAULT_MODERATION_POLICY = {
   enabled: true,
-  blockThreshold: 10,
+  sexualBlockThreshold: 15,
   modelEnabled: true,
   modelReviewThreshold: 3,
   modelTimeoutMs: 5000,

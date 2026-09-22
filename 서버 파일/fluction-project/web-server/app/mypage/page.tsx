@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import CosmicBackground from '@/components/CosmicBackground';
+import type { CreditAccountView } from '@/lib/credits';
 
 interface UserInfo {
   username: string;
@@ -11,6 +12,7 @@ interface UserInfo {
   role: string;
   totalCount: number;
   createdAt: string;
+  account: CreditAccountView | null;
 }
 
 export default function MyPage() {
@@ -29,6 +31,7 @@ export default function MyPage() {
             role: d.role,
             totalCount: d.totalCount || 0,
             createdAt: d.createdAt,
+            account: d.account ?? null,
           });
         }
       })
@@ -87,6 +90,7 @@ export default function MyPage() {
           </p>
           </div>
 
+          <CreditSection account={user.account} />
           <ProfileSection user={user} onUpdate={(email) => setUser({ ...user, email })} />
           <PasswordSection />
           <DeleteSection username={user.username} />
@@ -162,6 +166,60 @@ export default function MyPage() {
           border-bottom: 1px solid rgba(193,201,218,.14);
           letter-spacing: .015em;
         }
+        .credit-overview-grid {
+          display: grid;
+          grid-template-columns: 1.2fr repeat(4, minmax(0, .8fr));
+          gap: 1px;
+          margin-bottom: 1rem;
+          border: 1px solid rgba(0,255,106,.25);
+          background: rgba(0,255,106,.2);
+        }
+        .credit-overview-cell {
+          min-width: 0;
+          padding: 1rem;
+          background: rgba(3,7,15,.94);
+        }
+        .credit-overview-cell span,
+        .credit-membership-copy span {
+          display: block;
+          margin-bottom: .35rem;
+          color: var(--text-muted);
+          font: .64rem/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
+          letter-spacing: .06em;
+        }
+        .credit-overview-cell strong {
+          color: var(--text-primary);
+          font-size: 1rem;
+          font-weight: 600;
+        }
+        .credit-overview-cell:first-child strong {
+          color: var(--accent-green-glow);
+          font-family: var(--font-audiowide), Audiowide, sans-serif;
+          font-size: clamp(1.35rem, 4vw, 2rem);
+        }
+        .credit-membership-copy {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 1rem;
+          align-items: center;
+          padding: 1rem;
+          border-left: 2px solid var(--accent-violet);
+          background: rgba(139,92,246,.07);
+        }
+        .credit-membership-copy strong { color: var(--accent-violet-glow); }
+        .credit-membership-copy p {
+          margin-top: .4rem;
+          color: var(--text-secondary);
+          font-size: .82rem;
+          line-height: 1.55;
+        }
+        .credit-membership-state {
+          padding: .28rem .45rem;
+          border: 1px solid rgba(0,255,106,.38);
+          color: var(--accent-green-glow);
+          font: .62rem/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+          white-space: nowrap;
+        }
         .mypage-panel .input-glass,
         .mypage-readout {
           border-radius: 0 !important;
@@ -222,6 +280,9 @@ export default function MyPage() {
           .mypage-main { padding-left: 1rem !important; padding-right: 1rem !important; }
           .mypage-panel { padding: 1.45rem !important; }
           .mypage-shell h1 { font-size: 2rem !important; }
+          .credit-overview-grid { grid-template-columns: 1fr 1fr; }
+          .credit-overview-cell:first-child { grid-column: 1 / -1; }
+          .credit-membership-copy { grid-template-columns: 1fr; }
         }
         @media (prefers-reduced-motion: reduce) {
           .mypage-action-button,
@@ -231,6 +292,68 @@ export default function MyPage() {
       `}</style>
     </>
   );
+}
+
+function CreditSection({ account }: { account: CreditAccountView | null }) {
+  if (!account) {
+    return (
+      <section className="mypage-panel" style={sectionStyle}>
+        <h2 style={sectionTitleStyle}>크레딧</h2>
+        <p style={{ color: 'var(--text-muted)', fontSize: '.9rem' }}>크레딧 정보를 불러오지 못했습니다.</p>
+      </section>
+    );
+  }
+
+  const membershipLabel = account.isAdmin
+    ? 'ADMIN EXEMPT'
+    : account.membership.active
+      ? 'PRO ACTIVE'
+      : account.membership.state === 'expired-pro'
+        ? 'PRO EXPIRED'
+        : 'ORDINARY';
+  return (
+    <section className="mypage-panel" style={sectionStyle} aria-labelledby="credit-section-title">
+      <h2 id="credit-section-title" style={sectionTitleStyle}>크레딧 & 멤버십</h2>
+      <div className="credit-overview-grid">
+        <div className="credit-overview-cell">
+          <span>AVAILABLE</span>
+          <strong>{account.isAdmin ? '차감 면제' : `${account.balances.available.toLocaleString('ko-KR')} C`}</strong>
+        </div>
+        <div className="credit-overview-cell"><span>ORDINARY</span><strong>{account.balances.ordinary.toLocaleString('ko-KR')}</strong></div>
+        <div className="credit-overview-cell"><span>PRO</span><strong>{account.balances.pro.toLocaleString('ko-KR')}</strong></div>
+        <div className="credit-overview-cell"><span>반환 적립금</span><strong>{account.balances.compensation.toLocaleString('ko-KR')}</strong></div>
+        <div className="credit-overview-cell"><span>RESERVED</span><strong>{account.balances.reserved.toLocaleString('ko-KR')}</strong></div>
+      </div>
+      <div className="credit-membership-copy">
+        <div>
+          <span>MEMBERSHIP WINDOW</span>
+          <strong>{account.membership.active ? `${formatFullDate(account.membership.expiresAt)}까지` : membershipLabel}</strong>
+          <p>
+            {account.isAdmin
+              ? '생성 비용은 명목가로 기록되며 실제 크레딧은 차감되지 않습니다.'
+              : account.membership.active
+                ? `월 활성화·갱신·재가입마다 50,000 C, 일일 3,000 C는 하루 1회 지급됩니다. 전환일에는 일반 1,000 C와 중복 지급될 수 있으며 이월 상한은 없습니다.`
+                : account.membership.state === 'expired-pro'
+                  ? `PRO 고급 모델 접근은 종료됐지만 남은 PRO 크레딧은 유지됩니다. 다음 일반 1,000 C 지급: ${formatFullDate(account.ordinary.nextGrantAt)}`
+                  : `일반 1,000 C는 매일 지급되고 당일 만료됩니다. 다음 지급: ${formatFullDate(account.ordinary.nextGrantAt)}`}
+          </p>
+        </div>
+        <span className="credit-membership-state">{membershipLabel}</span>
+      </div>
+    </section>
+  );
+}
+
+function formatFullDate(value: string | null) {
+  if (!value) return '-';
+  return new Intl.DateTimeFormat('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(new Date(value));
 }
 
 // ────────────────────────────────────────────────
@@ -281,10 +404,14 @@ function ProfileSection({ user, onUpdate }: { user: UserInfo; onUpdate: (email: 
           <input
             type="email"
             className="input-glass"
-            placeholder="이메일을 입력하세요 (선택)"
+            placeholder="계정 복구 이메일을 입력하세요"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            required
           />
+          <p style={{ marginTop: '0.45rem', color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+            아이디 확인과 비밀번호 재설정에 사용됩니다.
+          </p>
         </div>
 
         {message && (
@@ -299,7 +426,7 @@ function ProfileSection({ user, onUpdate }: { user: UserInfo; onUpdate: (email: 
         <button
           className="mypage-action-button"
           onClick={handleSave}
-          disabled={saving || email === (user.email || '')}
+          disabled={saving || !email.trim() || email === (user.email || '')}
           style={{ alignSelf: 'flex-start', padding: '0.7rem 1.5rem' }}
         >
           {saving ? '저장 중...' : '이메일 저장'}

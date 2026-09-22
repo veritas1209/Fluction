@@ -27,6 +27,7 @@ export default function RegisterPage() {
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const passwordConfirmRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!username) {
@@ -76,6 +77,11 @@ export default function RegisterPage() {
     if (password !== passwordConfirm) {
       setError('비밀번호가 일치하지 않습니다');
       passwordConfirmRef.current?.focus();
+      return;
+    }
+    if (!email.trim()) {
+      setError('계정 복구에 사용할 이메일을 입력해주세요');
+      emailRef.current?.focus();
       return;
     }
     if (!agreed) {
@@ -238,9 +244,10 @@ export default function RegisterPage() {
 
             <div>
               <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                이메일 <span style={{ color: 'var(--text-muted)' }}>(선택)</span>
+                이메일 <span style={{ color: 'var(--accent-green-glow)' }}>(필수)</span>
               </label>
               <input
+                ref={emailRef}
                 type="email"
                 className="input-glass"
                 placeholder="example@email.com"
@@ -248,7 +255,11 @@ export default function RegisterPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 onKeyDown={handleKey}
                 autoComplete="email"
+                required
               />
+              <p style={{ marginTop: '0.35rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                아이디 확인과 비밀번호 재설정에 사용됩니다.
+              </p>
             </div>
 
             {/* 약관 + 개인정보처리방침 동의 */}
