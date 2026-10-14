@@ -6,12 +6,14 @@ import { signToken } from '@/lib/crypto/jwt';
 
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
-    const { username, password } = await req.json();
-
-    if (!username || !password) {
+    let body;
+    try { body = await req.json(); } catch { return NextResponse.json({ error: '올바른 요청이 아닙니다' }, { status: 400 }); }
+    const { username, password } = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+    if (typeof username !== 'string' || typeof password !== 'string' || !username || !password
+      || username.length > 100 || password.length > 100) {
       return NextResponse.json({ error: '아이디와 비밀번호를 입력해주세요' }, { status: 400 });
     }
+    await connectDB();
 
     const user = await User.findOne({ username });
     if (!user) {
@@ -40,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     return response;
      } catch (error) {
-       console.error('Login error:', error);
+       console.error('Login failed:', error instanceof Error ? error.name : 'UnknownError');
        return NextResponse.json({ error: '서버 오류' }, { status: 500 });
      }
 }

@@ -22,13 +22,13 @@ try {
     catch { await new Promise(resolve=>setTimeout(resolve,500)); }
   }
   if(!ready) throw new Error('Disposable MongoDB did not start');
-  const tests=['lib/generate-route.integration.test.ts','lib/credits-recovery.integration.test.ts','lib/account-recovery.integration.test.ts'];
+  const tests=['lib/generate-route.integration.test.ts','lib/credits-recovery.integration.test.ts','lib/account-recovery.integration.test.ts','lib/session-security.integration.test.ts','lib/credits-api-integration.test.ts','lib/credits-standalone-mongo-20260908.test.ts'];
   for (const test of tests) {
     const originalDir = path.join(temp, path.basename(test)+'-originals');
     const child=spawn(process.execPath,['--import',pathToFileURL(path.join(web,'node_modules/tsx/dist/loader.mjs')).href,'--test',path.join(web,test)],{
       cwd:temp,windowsHide:true,stdio:'inherit',env:{...process.env,
         TSX_TSCONFIG_PATH:path.join(web,'tsconfig.json'),
-        NODE_ENV:'test',RECOVERY_MAIL_TRANSPORT:'test',ACCOUNT_RECOVERY_PEPPER:'integration-test-recovery-pepper-20260922',
+        NODE_ENV:'test',FLUCTION_EPHEMERAL_TEST_KEYS:'1',RECOVERY_MAIL_TRANSPORT:'test',ACCOUNT_RECOVERY_PEPPER:'integration-test-recovery-pepper-20260922',
         CREDITS_TEST_MONGODB_URI:uri,MONGODB_URI:uri,LB_URL:'http://127.0.0.1:1',MODERATION_URL:'http://127.0.0.1:1',
         ORIGINAL_STORAGE_DIR:test.includes('generate-route') ? originalDir : '',
         ORIGINAL_STORAGE_MAX_BYTES:String(64*1024*1024),ORIGINAL_STORAGE_RESERVE_BYTES:'1',

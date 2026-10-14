@@ -1,0 +1,7 @@
+active
+active
+active
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+{"next":"15.5.27","sharp":"0.35.5","nextSharp":"0.35.5"}
+No known vulnerabilities found

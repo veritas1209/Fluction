@@ -1,5 +1,6 @@
 import { createHash, randomInt } from 'crypto';
-import sharp from 'sharp';
+import sharp, { assertRasterSignature } from '@/lib/image-decoder';
+import { originalRetentionDays } from '@/lib/retention-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
@@ -103,8 +104,9 @@ async function normalize(file: File): Promise<Buffer> {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new InputError('Unsupported reference image');
   const source = Buffer.from(await file.arrayBuffer());
   try {
+    assertRasterSignature(source);
     const meta = await sharp(source, { failOn: 'error', limitInputPixels: 16777216, animated: false }).metadata();
-    if (!meta.width || !meta.height || (meta.pages || 1) > 1) throw new Error();
+    if (!meta.width || !meta.height || (meta.pages || 1) > 1 || !['jpeg','png','webp'].includes(meta.format || '')) throw new Error();
     return await sharp(source, { failOn: 'error', limitInputPixels: 16777216, animated: false })
       .rotate().resize({ width: 4096, height: 4096, fit: 'inside', withoutEnlargement: true })
       .png({ compressionLevel: 8 }).toBuffer();
@@ -381,7 +383,7 @@ export async function POST(req: NextRequest) {
         }, { status: unavailable ? 503 : 400 });
       }
     }
-    input = await prepare(user.userId, parsed, selected.profile, selected.steps, account.membership.active || account.isAdmin ? 30 : 7);
+    input = await prepare(user.userId, parsed, selected.profile, selected.steps, originalRetentionDays(account.membership.active || account.isAdmin));
     const quote = quoteGenerationCredits({
       profile: input.selected.id, steps: input.resolvedSteps, quality: input.quality,
       hasReferenceImage: input.hasReferenceImage, prompt: input.prompt,

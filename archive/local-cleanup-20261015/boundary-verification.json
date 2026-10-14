@@ -1,0 +1,17 @@
+[
+  {
+    "name": "MIME-spoofed-SVG-on-live",
+    "status": 400,
+    "code": "INVALID_REQUEST",
+    "noCharge": true,
+    "noGeneration": true
+  },
+  {
+    "name": "nginx-429-contract",
+    "requests": 7,
+    "limited": 1,
+    "json": true,
+    "retryAfter": true,
+    "noSubmission": true
+  }
+]

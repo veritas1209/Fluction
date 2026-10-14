@@ -12,6 +12,7 @@ User=user
 Group=user
 WorkingDirectory=/data/fluction-moderation
 EnvironmentFile=/etc/fluction/moderation.env
+Environment=HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 TOKENIZERS_PARALLELISM=false
 ExecStart=/data/fluction-moderation/venv/bin/python -m uvicorn app:app --host ${MODERATION_LISTEN_HOST} --port ${MODERATION_PORT} --workers 1 --no-access-log
 Restart=always
 RestartSec=5

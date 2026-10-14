@@ -1,0 +1,3 @@
+LB drained; authentication token validated without disclosure
+active
+Unauthenticated LB status rejected: 401

@@ -79,7 +79,9 @@ metrics = {
 
 
 def authorize(token: str | None) -> None:
-    if LB_SHARED_TOKEN and not (token and hmac.compare_digest(token, LB_SHARED_TOKEN)):
+    if len(LB_SHARED_TOKEN) < 32:
+        raise HTTPException(status_code=503, detail="Service authentication is not configured")
+    if not (token and hmac.compare_digest(token, LB_SHARED_TOKEN)):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
@@ -425,6 +427,8 @@ async def dispatch_queue() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global health_task
+    if len(LB_SHARED_TOKEN) < 32:
+        raise RuntimeError("LB_SHARED_TOKEN must contain at least 32 characters")
     ASSET_DIR.mkdir(parents=True, exist_ok=True)
     await asyncio.to_thread(
         prune_assets, time.time() - ASSET_RETENTION_SECONDS

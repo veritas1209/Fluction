@@ -12,12 +12,20 @@ import Generation from '../models/Generation';
 import GenerationRequest from '../models/GenerationRequest';
 import CreditOperation from '../models/CreditOperation';
 import OriginalGeneration from '../models/OriginalGeneration';
+import User from '../models/User';
+import WebSession from '../models/WebSession';
 
 test('history routes use verified owner-scoped charge metadata without real database IO', async t => {
   const cwd = process.cwd();
   const scratch = mkdtempSync(join(tmpdir(), 'fluction-history-contract-'));
   process.chdir(scratch);
   try {
+    Object.assign(process.env,{NODE_ENV:'test',FLUCTION_EPHEMERAL_TEST_KEYS:'1'});
+    t.mock.method(mongoose, 'connect', async () => mongoose);
+    (globalThis as unknown as { mongoose: unknown }).mongoose = { conn: mongoose, promise: null };
+    t.mock.method(WebSession, 'create', async () => ({}));
+    t.mock.method(WebSession, 'exists', async () => ({ _id: 'fixture-session' }));
+    t.mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => ({ sessionVersion: 0 }) }) }));
     const token = await signToken({ userId: 'aaaaaaaaaaaaaaaaaaaaaaaa', username: 'history-fixture', sessionVersion: 0 });
     const tokenB = await signToken({ userId: 'bbbbbbbbbbbbbbbbbbbbbbbb', username: 'history-fixture-b', sessionVersion: 0 });
     // connectDB is imported only after installing a safe in-memory connection cache.

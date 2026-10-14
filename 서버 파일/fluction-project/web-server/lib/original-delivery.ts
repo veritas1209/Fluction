@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
-import sharp from 'sharp';
+import sharp from './image-decoder';
 import GenerationRequest from '@/models/GenerationRequest';
 import OriginalGeneration from '@/models/OriginalGeneration';
 import User from '@/models/User';

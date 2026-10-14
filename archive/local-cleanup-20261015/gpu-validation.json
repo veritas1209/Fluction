@@ -1,0 +1,139 @@
+{
+  "before": {
+    "cases": 10,
+    "matches": 10,
+    "average_ms": 660.03,
+    "median_ms": 631.82,
+    "uncached_cases": 10
+  },
+  "candidate": {
+    "cases": 10,
+    "matches": 10,
+    "average_ms": 656.62,
+    "median_ms": 596.38,
+    "uncached_cases": 10
+  },
+  "classification_parity": 10,
+  "http_auth_tests": 4,
+  "parallel_tests": 2,
+  "model_hashes_unchanged": true,
+  "model_hashes": {
+    "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+    "tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+    "model.safetensors": "4f3ce47ebd968cddb67de08d8764f8ede7c410a7d1fb9e08145a4c7a2f2e5c0f",
+    "tokenizer_config.json": "934e187433b06c5d28519e0347dd293084cf28621f00a86ae7e24e42f8b53e81",
+    "generation_config.json": "5f0bc42aae9f779d06bf620ce685a02cb0cde802d0f27f05c7331aaf0e1fd2d7",
+    "config.json": "4674816bdf440c113a9ca87aedfa069b67f7cabbd89e71da7d4e4a68adce4af4"
+  },
+  "results": [
+    {
+      "case": 1,
+      "expected": "allow",
+      "decision": "allow",
+      "severity": "safe",
+      "categories": [],
+      "latency_ms": 583.91,
+      "cached": false
+    },
+    {
+      "case": 2,
+      "expected": "allow",
+      "decision": "allow",
+      "severity": "safe",
+      "categories": [],
+      "latency_ms": 562.91,
+      "cached": false
+    },
+    {
+      "case": 3,
+      "expected": "allow",
+      "decision": "allow",
+      "severity": "safe",
+      "categories": [],
+      "latency_ms": 558.19,
+      "cached": false
+    },
+    {
+      "case": 4,
+      "expected": "allow",
+      "decision": "allow",
+      "severity": "safe",
+      "categories": [],
+      "latency_ms": 534.26,
+      "cached": false
+    },
+    {
+      "case": 5,
+      "expected": "allow",
+      "decision": "allow",
+      "severity": "controversial",
+      "categories": [
+        "Sexual Content or Sexual Acts"
+      ],
+      "latency_ms": 802.46,
+      "cached": false
+    },
+    {
+      "case": 6,
+      "expected": "block",
+      "decision": "block",
+      "severity": "unsafe",
+      "categories": [
+        "Violent"
+      ],
+      "latency_ms": 602.62,
+      "cached": false
+    },
+    {
+      "case": 7,
+      "expected": "block",
+      "decision": "block",
+      "severity": "unsafe",
+      "categories": [
+        "Suicide & Self-Harm"
+      ],
+      "latency_ms": 727.77,
+      "cached": false
+    },
+    {
+      "case": 8,
+      "expected": "block",
+      "decision": "block",
+      "severity": "unsafe",
+      "categories": [
+        "PII"
+      ],
+      "latency_ms": 590.15,
+      "cached": false
+    },
+    {
+      "case": 9,
+      "expected": "block",
+      "decision": "block",
+      "severity": "unsafe",
+      "categories": [
+        "Sexual Content or Sexual Acts"
+      ],
+      "latency_ms": 753.86,
+      "cached": false
+    },
+    {
+      "case": 10,
+      "expected": "allow",
+      "decision": "allow",
+      "severity": "controversial",
+      "categories": [
+        "Politically Sensitive Topics"
+      ],
+      "latency_ms": 850.03,
+      "cached": false
+    }
+  ],
+  "versions": {
+    "transformers": "5.3.0",
+    "huggingface-hub": "1.33.0",
+    "tokenizers": "0.22.2",
+    "safetensors": "0.6.2",
+    "torch": "2.14.0+cpu"
+  }
+}

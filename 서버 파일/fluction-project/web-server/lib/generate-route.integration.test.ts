@@ -459,8 +459,12 @@ test('async admission survives a closed browser: server recovery stores PRO orig
   const admitted = await generateRoute.POST(request);
   assert.equal(admitted.status, 202);
   assert.equal((await engine.getCreditReservationForUser(requestId,userId))?.state, 'reserved');
-  const discovered = await activeRoute.GET(new NextRequest('http://localhost/api/generate/active', {headers:{Cookie:'session='+token}}));
+  const unscoped = await activeRoute.GET(new NextRequest('http://localhost/api/generate/active', {headers:{Cookie:'session='+token}}));
+  assert.equal((await unscoped.json()).request,null);
+  const discovered = await activeRoute.GET(new NextRequest('http://localhost/api/generate/active?requestId='+requestId, {headers:{Cookie:'session='+token}}));
   assert.equal((await discovered.json()).request.requestId, requestId);
+  const otherOwner = await activeRoute.GET(new NextRequest('http://localhost/api/generate/active?requestId='+requestId, {headers:{Cookie:'session='+other.token}}));
+  assert.equal((await otherOwner.json()).request,null);
   const { recoverGenerationRequest } = await import('@/lib/generation-recovery-server');
   assert.equal((await recoverGenerationRequest(requestId,userId)).outcome, 'delivered');
   assert.equal((await engine.getCreditReservationForUser(requestId,userId))?.state, 'committed');
@@ -475,6 +479,9 @@ test('async admission survives a closed browser: server recovery stores PRO orig
   assert.equal(download.status,200);
   assert.match(download.headers.get('content-disposition') || '', /attachment/);
   assert.ok((await download.arrayBuffer()).byteLength > 0);
+  const firstDownload = await imageRoute.GET(new NextRequest(url,{headers:{Cookie:'session='+token}}));
+  const secondDownload = await imageRoute.GET(new NextRequest(url,{headers:{Cookie:'session='+token}}));
+  assert.ok(Buffer.from(await firstDownload.arrayBuffer()).equals(Buffer.from(await secondDownload.arrayBuffer())));
   const replay = await recoverGenerationRequest(requestId,userId);
   assert.ok(['delivered','unchanged'].includes(replay.outcome));
   assert.equal(await OriginalGeneration.countDocuments({requestId}),1);

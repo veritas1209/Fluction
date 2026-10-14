@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
+import { FREE_ORIGINAL_RETENTION_DAYS, PRO_ORIGINAL_RETENTION_DAYS } from './retention-policy';
 
 const JOB = /^[a-f0-9]{32}$/;
 const DAY = 86_400_000;
@@ -119,7 +120,8 @@ export async function cleanupOriginals() {
     return removed;
   });
 }
-export const retentionExpiry = (days: number, now = Date.now()) => new Date(now + (days === 30 ? 30 : 7) * DAY);
+export const retentionExpiry = (days: number, now = Date.now()) => new Date(now +
+  (days === PRO_ORIGINAL_RETENTION_DAYS ? PRO_ORIGINAL_RETENTION_DAYS : FREE_ORIGINAL_RETENTION_DAYS) * DAY);
 
 export async function readBoundedImage(response: Response): Promise<Buffer> {
   if (!response.body || Number(response.headers.get('content-length') || 0) > MAX_ORIGINAL_BYTES) throw new OriginalCapacityError('Image too large');

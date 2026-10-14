@@ -1,0 +1,59 @@
+TAP version 13
+# Subtest: two tabs retain independent scopes; stale requests and account switches are fenced
+ok 1 - two tabs retain independent scopes; stale requests and account switches are fenced
+  ---
+  duration_ms: 0.649682
+  type: 'test'
+  ...
+# Subtest: HTML, empty and malformed responses never escape as JSON exceptions
+ok 2 - HTML, empty and malformed responses never escape as JSON exceptions
+  ---
+  duration_ms: 11.525369
+  type: 'test'
+  ...
+# Subtest: retry-after accepts seconds or dates and bounds the delay
+ok 3 - retry-after accepts seconds or dates and bounds the delay
+  ---
+  duration_ms: 0.796568
+  type: 'test'
+  ...
+# Subtest: MIME-spoofed SVG is rejected before decoding and SVG loading is blocked
+ok 4 - MIME-spoofed SVG is rejected before decoding and SVG loading is blocked
+  ---
+  duration_ms: 2.847899
+  type: 'test'
+  ...
+# Subtest: PNG JPEG WebP signatures pass; unsupported formats do not
+ok 5 - PNG JPEG WebP signatures pass; unsupported formats do not
+  ---
+  duration_ms: 4.136017
+  type: 'test'
+  ...
+# Subtest: watermark works with SVG blocked and repeated downloads retain the timestamp and bytes
+ok 6 - watermark works with SVG blocked and repeated downloads retain the timestamp and bytes
+  ---
+  duration_ms: 44.581694
+  type: 'test'
+  ...
+# Subtest: history routes use verified owner-scoped charge metadata without real database IO
+ok 7 - history routes use verified owner-scoped charge metadata without real database IO
+  ---
+  duration_ms: 35.316676
+  type: 'test'
+  ...
+# {"event":"moderation_policy_updated","adminUserId":"aaaaaaaaaaaaaaaaaaaaaaaa","termCount":1}
+# Subtest: admin moderation API preserves terms and rejects stale aggregate policies
+ok 8 - admin moderation API preserves terms and rejects stale aggregate policies
+  ---
+  duration_ms: 60.18923
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1227.445608

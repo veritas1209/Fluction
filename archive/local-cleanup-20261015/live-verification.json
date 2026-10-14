@@ -1,0 +1,63 @@
+[
+  {
+    "name": "previous-session-rejected",
+    "status": 401
+  },
+  {
+    "name": "login-and-account-preserved",
+    "status": 200,
+    "totalCount": 5,
+    "availableCredits": 53270
+  },
+  {
+    "name": "new-key-middleware-and-headers",
+    "status": 200,
+    "csp": true,
+    "hsts": "max-age=31536000",
+    "errors": []
+  },
+  {
+    "name": "retention-terms",
+    "free7": true,
+    "pro30": true,
+    "credits": true
+  },
+  {
+    "name": "retention-privacy",
+    "free7": true,
+    "pro30": true,
+    "credits": true
+  },
+  {
+    "name": "history-readable",
+    "status": 200,
+    "rows": 5,
+    "shape": [
+      "items",
+      "limit",
+      "hasMore",
+      "nextOffset"
+    ]
+  },
+  {
+    "name": "unscoped-job-not-adopted",
+    "status": 200,
+    "request": null
+  },
+  {
+    "name": "object-login-rejected",
+    "status": 400
+  },
+  {
+    "name": "stable-download-bytes",
+    "status": 200,
+    "identical": true,
+    "bytes": 1542836,
+    "sha256": "6714f4c651f0c1383373f4a7f2eda06e177b8f97b08aa027c23d01a8930455b7"
+  },
+  {
+    "name": "logout-replay-rejected",
+    "logout": 200,
+    "replay": 401
+  }
+]

@@ -4,6 +4,7 @@
 import Navbar from '@/components/Navbar';
 import CosmicBackground from '@/components/CosmicBackground';
 import Link from 'next/link';
+import { FREE_ORIGINAL_RETENTION_DAYS, PRO_ORIGINAL_RETENTION_DAYS, LEGACY_HISTORY_RETENTION_DAYS } from '@/lib/retention-policy';
 
 export const metadata = {
   title: 'FLUCTION 개인정보처리방침',
@@ -66,7 +67,7 @@ export default function PrivacyPage() {
             「개인정보 보호법」 제18조에 따라 별도의 동의를 받는 등 필요한 조치를 이행할 예정입니다.
             <ul style={ulStyle}>
               <li><strong>회원 가입 및 관리</strong>: 회원제 서비스 이용에 따른 본인 확인, 부정 이용 방지, 계정 복구</li>
-              <li><strong>서비스 제공</strong>: AI 이미지 생성 서비스 제공, 일일 사용량 관리</li>
+              <li><strong>서비스 제공</strong>: AI 이미지 생성 서비스 제공, 크레딧 잔액·차감·반환 관리</li>
               <li><strong>고지 및 안내</strong>: 아이디 확인, 비밀번호 재설정 코드, 약관 변경 및 보안 알림 전달</li>
             </ul>
           </Section>
@@ -78,22 +79,23 @@ export default function PrivacyPage() {
               <li><strong>계정 복구 기록</strong>: 이메일·접속 IP의 단방향 해시, 인증코드 해시, 요청 시각, 실패 횟수. 인증코드는 10분, 요청 제한 기록은 최대 2시간 후 자동 삭제됩니다.</li>
               <li>
                 <strong>자동 수집 항목</strong>: 세션 쿠키, 접속 IP 주소, 접속 일시,
-                생성 횟수, 일일 사용량 (서비스 이용 통계 및 보안 목적)
+                생성 횟수, 크레딧 지급·예약·차감·반환 기록 (서비스 이용 통계 및 보안 목적)
               </li>
               <li>
                 <strong>생성 기록</strong>: 프롬프트 텍스트, 생성 설정(비율/품질/steps/seed),
                 생성 시각, 썸네일(200×200). 회원 탈퇴 또는 사용자 직접 삭제 시 즉시 파기,
-                7일 후 자동 삭제.
+                원본 보관 기록은 생성 당시 FREE {FREE_ORIGINAL_RETENTION_DAYS}일, 활성 PRO {PRO_ORIGINAL_RETENTION_DAYS}일 후 만료됩니다.
+                이전 썸네일 기록은 {LEGACY_HISTORY_RETENTION_DAYS}일 후 자동 삭제됩니다.
               </li>
               <li>
                 <strong>이미지 접근 정보</strong>: 생성 작업 ID, 소유 회원 ID, 프롬프트 해시,
-                GPU 내부 저장 위치. 이미지 전달과 접근 권한 확인을 위해 최대 1시간 보관.
+                내부 저장 위치. 이미지 전달과 접근 권한 확인을 위해 해당 원본의 보관 기간 동안 보관합니다.
               </li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
-              프롬프트 텍스트는 생성 기록으로 최대 7일 동안 저장됩니다. 검열 시스템은
+              프롬프트 텍스트와 원본은 생성 당시 FREE {FREE_ORIGINAL_RETENTION_DAYS}일, 활성 PRO {PRO_ORIGINAL_RETENTION_DAYS}일 동안 보관됩니다. 검열 시스템은
               프롬프트 원문을 별도 저장하지 않고 해시와 판정 정보만 최대 30일 보관합니다.
-              로컬 위험 점수가 검토 기준 이상인 프롬프트에 한해 자체 운영 Qwen3Guard가
+              선정성 즉시 차단 기준을 통과한 프롬프트를 자체 운영 Qwen3Guard가
               일시적으로 분류하며, 검열 목적으로 외부 사업자에게 전송하지 않습니다.
             </p>
           </Section>
@@ -102,9 +104,10 @@ export default function PrivacyPage() {
             <ul style={ulStyle}>
               <li>회원 정보: 회원 탈퇴 시까지</li>
               <li>접속 로그: 최대 30일 (서비스 운영 및 보안 목적)</li>
-              <li>생성된 이미지 및 이미지 접근 정보: GPU 서버와 데이터베이스에 일시 저장 후 자동 삭제 (1시간 이내)</li>
+              <li>원본 이미지 및 이미지 접근 정보: 자체 원본 저장소 및 데이터베이스에 생성 당시 FREE {FREE_ORIGINAL_RETENTION_DAYS}일, 활성 PRO {PRO_ORIGINAL_RETENTION_DAYS}일 보관 후 만료·삭제. PRO 만료는 기존 원본의 보관 기간을 단축하지 않습니다.</li>
               <li>법령에 따른 보존이 필요한 경우 해당 법령에서 정한 기간</li>
-              <li>생성 기록: 최대 7일 또는 이용자 삭제 요청 시까지</li>
+              <li>생성 기록: 원본 보관 기록은 해당 원본과 같은 기간, 이전 썸네일 기록은 최대 {LEGACY_HISTORY_RETENTION_DAYS}일 또는 이용자 삭제 요청 시까지</li>
+              <li>로그인 세션: 발급 후 최대 24시간. 로그아웃 시 해당 기기의 세션을 폐기하며, 비밀번호 변경·복구 및 보안상 키 교체 시 기존 세션은 무효화됩니다.</li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
               회원 탈퇴 시 모든 개인정보는 지체 없이 파기됩니다.
@@ -133,7 +136,7 @@ export default function PrivacyPage() {
               }}
             >
               <p><strong>운영 방식</strong>: 학교 프로젝트의 자체 GPU 서버에서 Qwen3Guard 모델 실행</p>
-              <p style={{ marginTop: '0.3rem' }}><strong>처리 데이터</strong>: 검토 대상으로 선별된 프롬프트 텍스트 (사용자 식별 정보 미포함)</p>
+              <p style={{ marginTop: '0.3rem' }}><strong>처리 데이터</strong>: 즉시 차단되지 않은 프롬프트 텍스트 (사용자 식별 정보 미포함)</p>
               <p style={{ marginTop: '0.3rem' }}><strong>외부 전송</strong>: 없음</p>
               <p style={{ marginTop: '0.3rem' }}><strong>검열 기록</strong>: 프롬프트 원문 없이 해시와 판정 정보만 최대 30일 보관</p>
             </div>

@@ -55,6 +55,7 @@ server {
 
     # ─── Auth API ───
     location ~ ^/api/auth/(login|register|check-username) {
+        error_page 429 = @api_rate_limited;
         limit_req zone=auth_zone burst=5 nodelay;
         limit_req_status 429;
         proxy_pass http://localhost:3000;
@@ -67,6 +68,7 @@ server {
 
     # ─── Generate API (POST GPU 버킷 + GET 복구 버킷) ───
     location = /api/generate {
+        error_page 429 = @api_rate_limited;
         # img2img 원본은 최대 15MB이며 multipart 오버헤드를 포함해 16MB까지 허용한다.
         client_max_body_size 16m;
         limit_req zone=generation_post_zone burst=3 nodelay;
@@ -83,7 +85,8 @@ server {
     }
 
     # 설정과 견적은 GPU POST 버킷을 소비하지 않는다.
-    location ~ ^/api/generate/(config|quote)$ {
+    location ~ ^/api/generate/(config|quote|active)$ {
+        error_page 429 = @api_rate_limited;
         limit_req zone=generation_read_zone burst=20 nodelay;
         limit_req_status 429;
         proxy_pass http://localhost:3000;
@@ -96,6 +99,7 @@ server {
 
     # ─── 일반 API ───
     location /api/ {
+        error_page 429 = @api_rate_limited;
         limit_req zone=api_zone burst=10 nodelay;
         limit_req_status 429;
         proxy_pass http://localhost:3000;
@@ -104,6 +108,17 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Only nginx-generated limits enter here; application responses retain their own contract.
+    location @api_rate_limited {
+        default_type application/json;
+        add_header Retry-After "30" always;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;
+        return 429 '{"code":"RATE_LIMITED","error":"Too many requests. Please retry later.","noSubmission":true}';
     }
 
     # ─── 관리자 세션으로 보호된 Grafana ───

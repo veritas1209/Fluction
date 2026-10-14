@@ -1,0 +1,48 @@
+[
+  {
+    "name": "two-tab-A",
+    "distinctRequest": true,
+    "ownImage": true,
+    "pendingCleared": true,
+    "postCount": 1,
+    "accountWideDiscovery": 0
+  },
+  {
+    "name": "two-tab-B",
+    "distinctRequest": true,
+    "ownImage": true,
+    "pendingCleared": true,
+    "postCount": 1,
+    "accountWideDiscovery": 0
+  },
+  {
+    "name": "html-429-post",
+    "friendlyMessage": true,
+    "unhandledErrors": 0,
+    "noPendingCharge": true
+  },
+  {
+    "name": "html-recovery",
+    "postCount": 1,
+    "sameRequestRecovered": true,
+    "unhandledErrors": 0
+  },
+  {
+    "name": "truncated-post",
+    "postCount": 1,
+    "sameRequestRecovered": true,
+    "unhandledErrors": 0
+  },
+  {
+    "name": "mobile-keyboard",
+    "closedPanelExcluded": true,
+    "openPanelTrapsFocus": true,
+    "escapeRestoresTrigger": true
+  },
+  {
+    "name": "qa-no-real-generations",
+    "availableCredits": 53270,
+    "totalCount": 5,
+    "unhandledErrors": 0
+  }
+]

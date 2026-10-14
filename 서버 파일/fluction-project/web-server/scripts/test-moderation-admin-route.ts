@@ -8,6 +8,7 @@ import mongoose from 'mongoose';
 import { NextRequest } from 'next/server';
 import ModerationPolicy from '../models/ModerationPolicy';
 import User from '../models/User';
+import WebSession from '../models/WebSession';
 
 test('admin moderation API preserves terms and rejects stale aggregate policies', async t => {
   const cwd = process.cwd();
@@ -15,7 +16,10 @@ test('admin moderation API preserves terms and rejects stale aggregate policies'
   try {
     process.env.MODERATION_URL = 'http://127.0.0.1:1';
     process.env.MODERATION_SHARED_TOKEN = 'fixture-only';
+    Object.assign(process.env,{NODE_ENV:'test',FLUCTION_EPHEMERAL_TEST_KEYS:'1'});
     (globalThis as unknown as { mongoose: unknown }).mongoose = { conn: mongoose, promise: null };
+    t.mock.method(WebSession, 'create', async () => ({}));
+    t.mock.method(WebSession, 'exists', async () => ({ _id: 'fixture-session' }));
     // Import after changing cwd so key paths point only to disposable fixtures.
     const { signToken } = await import('../lib/crypto/jwt');
     const token = await signToken({ userId: 'aaaaaaaaaaaaaaaaaaaaaaaa', username: 'fixture', sessionVersion: 0 });

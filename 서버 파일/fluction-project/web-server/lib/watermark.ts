@@ -8,7 +8,7 @@
 // 모두 한국 AI 기본법 (2026.1.22) 라벨링 의무 준수 목적
 // admin 호출 시는 워터마크 미적용 (raw 비교 테스트)
 
-import sharp from 'sharp';
+import sharp from './image-decoder';
 import crypto from 'crypto';
 
 // HMAC 키 — 사용자 ID/프롬프트 해시할 때 사용
@@ -24,7 +24,8 @@ export interface WatermarkPayload {
   prompt_hash: string;         // HMAC-SHA256(prompt), 첫 16자
 }
 
-export function buildPayload(userId: string, prompt: string): WatermarkPayload {
+export function buildPayload(userId: string, prompt: string, generatedAt: Date | string): WatermarkPayload {
+  const timestamp = new Date(generatedAt).toISOString();
   const userHash = crypto
     .createHmac('sha256', WATERMARK_HMAC_KEY)
     .update(userId)
@@ -39,7 +40,7 @@ export function buildPayload(userId: string, prompt: string): WatermarkPayload {
 
   return {
     service: 'FLUCTION',
-    generated_at: new Date().toISOString(),
+    generated_at: timestamp,
     user_hash: userHash,
     prompt_hash: promptHash,
   };
@@ -70,32 +71,29 @@ export async function applyWatermark(
   const fontSize = Math.max(14, Math.round(width / 50));
   const padding = Math.round(fontSize * 0.8);
 
-  const visibleSvg = Buffer.from(`
-    <svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-      <style>
-        .wm {
-          fill: white;
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-          font-size: ${fontSize}px;
-          font-weight: 600;
-          opacity: 0.6;
-        }
-        .wm-shadow {
-          fill: black;
-          opacity: 0.4;
-        }
-      </style>
-      <text x="${width - padding}" y="${height - padding}"
-            text-anchor="end" class="wm wm-shadow"
-            transform="translate(1,1)">FLUCTION AI</text>
-      <text x="${width - padding}" y="${height - padding}"
-            text-anchor="end" class="wm">FLUCTION AI</text>
-    </svg>
-  `);
+  // Raster text avoids reopening the globally blocked SVG loader for a watermark.
+  const textWidth = Math.max(1, Math.min(width, Math.round(fontSize * 8)));
+  const textHeight = Math.max(1, Math.min(height, fontSize * 2));
+  const { data: glyphs, info } = await sharp({ text: {
+    text: '<span foreground="white">FLUCTION AI</span>', font: `sans bold ${fontSize}`,
+    rgba: true, width: textWidth, height: textHeight,
+  } }).raw().toBuffer({ resolveWithObject: true });
+  const visibleText = Buffer.from(glyphs); const shadowText = Buffer.from(glyphs);
+  for (let pixel = 0; pixel < glyphs.length; pixel += 4) {
+    visibleText[pixel + 3] = Math.round(glyphs[pixel + 3] * 0.6);
+    shadowText[pixel] = shadowText[pixel + 1] = shadowText[pixel + 2] = 0;
+    shadowText[pixel + 3] = Math.round(glyphs[pixel + 3] * 0.4);
+  }
+  const left = Math.max(0, width - info.width - padding);
+  const top = Math.max(0, height - info.height - padding);
+  const raw = { width: info.width, height: info.height, channels: 4 as const };
 
   // ─── 2. composite (가시 워터마크) + PNG 출력 ───
   let processed: Buffer = await image
-    .composite([{ input: visibleSvg, top: 0, left: 0 }])
+    .composite([
+      { input: shadowText, raw, top: Math.min(top + 1, height - info.height), left: Math.min(left + 1, width - info.width) },
+      { input: visibleText, raw, top, left },
+    ])
     .png()
     .toBuffer();
 

@@ -1,0 +1,8 @@
+No broken requirements found.
+Drained moderation queue, authenticated health, validated packages and model hashes
+{"production_decision": "allow", "severity": "safe", "latency_ms": 557.72, "cached": false}
+{"production_decision": "block", "severity": "unsafe", "latency_ms": 632.55, "cached": false}
+{"production_decision": "allow", "severity": "controversial", "latency_ms": 842.41, "cached": false}
+{"health": {"ok": true, "model": "Qwen/Qwen3Guard-Gen-0.6B", "device": "cpu", "cpu_threads": 4, "parallel_requests": 2, "queue_waiting": 0, "queue_active": 0, "queue_rejected": 0, "loaded_at": 1791443594.1445227}, "transformers": "5.3.0", "authentication_tests": 4, "offline": true, "environment_unchanged": true}
+active
+Moderation security cutover verified. Original CPU venv retained for rollback.

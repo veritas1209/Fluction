@@ -19,6 +19,7 @@ interface Props {
 export default function UserDropdown({ user }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // 외부 클릭 시 닫기
@@ -42,7 +43,14 @@ export default function UserDropdown({ user }: Props) {
   }, [open]);
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    setLogoutError('');
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error('logout failed');
+    } catch {
+      setLogoutError('로그아웃하지 못했습니다. 잠시 후 다시 시도해주세요.');
+      return;
+    }
     setOpen(false);
     router.push('/');
     router.refresh();
@@ -259,6 +267,7 @@ export default function UserDropdown({ user }: Props) {
                  관리자 페이지
                </Link>
              )}
+            {logoutError && <p role="alert" style={{ padding: '0.75rem', color: '#fca5a5', fontSize: '0.85rem' }}>{logoutError}</p>}
             <button
               onClick={handleLogout}
               style={{ ...menuItemStyle, width: '100%', textAlign: 'left', color: '#fca5a5' }}

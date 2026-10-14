@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
   } | null = null;
   let promptForWatermark = '';
   let originalStored = false;
+  let generatedAt: Date | null = null;
   try {
     await connectDB();
     const [userDoc, access] = await Promise.all([
@@ -63,6 +64,8 @@ export async function GET(req: NextRequest) {
       }).lean<{
         promptHash: string;
         originalStored?: boolean;
+        deliveryVerifiedAt?: Date;
+        createdAt: Date;
         images: Array<{ filename: string; subfolder: string; type: string; node: string }>;
       }>(),
     ]);
@@ -71,6 +74,7 @@ export async function GET(req: NextRequest) {
     originalStored = access?.originalStored === true;
     imageLocation = access?.images?.[imageIndex] ?? null;
     promptForWatermark = access?.promptHash ?? '';
+    generatedAt = access ? access.deliveryVerifiedAt || access.createdAt : null;
   } catch {
     return notFound();
   }
@@ -104,7 +108,8 @@ export async function GET(req: NextRequest) {
     let finalBuffer: Buffer = buffer;
     if (!isAdmin && contentType.includes('png')) {
       try {
-        const payload = buildPayload(user.userId, promptForWatermark);
+        if (!generatedAt) return notFound();
+        const payload = buildPayload(user.userId, promptForWatermark, generatedAt);
         finalBuffer = await applyWatermark(buffer, payload);
       } catch (e) {
         console.error('[image] watermark failed:', e);

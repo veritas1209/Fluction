@@ -4,6 +4,8 @@
 import Navbar from '@/components/Navbar';
 import CosmicBackground from '@/components/CosmicBackground';
 import Link from 'next/link';
+import { ORDINARY_DAILY_CREDITS, PRO_DAILY_CREDITS, PRO_PERIOD_CREDITS } from '@/lib/credits';
+import { FREE_ORIGINAL_RETENTION_DAYS, PRO_ORIGINAL_RETENTION_DAYS, LEGACY_HISTORY_RETENTION_DAYS, LEGACY_HISTORY_LIMIT } from '@/lib/retention-policy';
 
 export const metadata = {
   title: 'FLUCTION 이용약관',
@@ -80,8 +82,9 @@ export default function TermsPage() {
             </p>
             <p style={{ marginTop: '1rem' }}>
               이용자가 입력한 프롬프트와 생성 설정, 썸네일은 생성 기록으로 자동 저장되며
-              최대 7일 또는 이용자가 직접 삭제할 때까지 보관됩니다. 원본 이미지는
-              GPU 서버에 일시적으로만 저장되며, 일정 시간 후 자동 삭제됩니다.
+              원본과 함께 생성 당시 FREE는 {FREE_ORIGINAL_RETENTION_DAYS}일, 활성 PRO는 {PRO_ORIGINAL_RETENTION_DAYS}일 동안 보관됩니다.
+              원본 보관을 지원하지 않는 이전 썸네일 기록은 최대 {LEGACY_HISTORY_RETENTION_DAYS}일 보관됩니다.
+              보관 만료 전에 다운로드해야 하며, 이용자가 직접 삭제하면 해당 결과에 접근할 수 없습니다.
             </p>
           </Section>
 
@@ -106,12 +109,12 @@ export default function TermsPage() {
             </p>
             <ul style={ulStyle}>
               <li>관리자가 설정한 단어별 가중치 기반 프롬프트 사전 검사</li>
-              <li>로컬 위험 점수가 검토 기준 이상인 경우 자체 운영 Qwen3Guard 추가 검사</li>
+              <li>즉시 차단되지 않은 요청에 자체 운영 Qwen3Guard 검사</li>
               <li>생성 이미지에 대한 워터마크 및 메타데이터 적용</li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
-              일반적인 요청은 가중치 검사만 수행합니다. 로컬 위험 점수가 운영자가 정한 검토 기준
-              이상인 경우에만 프롬프트를 자체 GPU 서버에 상주하는 Qwen3Guard가 추가 분류합니다.
+              선정성 점수가 즉시 차단 기준(기본 15점) 이상인 요청은 사전 차단합니다.
+              그 외 요청은 자체 서버에 상주하는 Qwen3Guard가 맥락을 검토합니다.
               프롬프트는 이 검열을 위해 외부 사업자에게 전송되지 않습니다. 검열 기록에는 원문 대신
               해시와 판정 정보만 최대 30일 보관되며, 생성 기록은 제13조에 따라 별도로 보관됩니다.
             </p>
@@ -134,9 +137,14 @@ export default function TermsPage() {
 
           <Section title="제8조 (사용량 제한)">
             <ul style={ulStyle}>
-              <li>일반 이용자는 1일 10장까지 이미지를 생성할 수 있습니다 (한국 표준시 기준 자정 리셋).</li>
-              <li>Pro 이용자는 1일 50장, 동시에 2건까지 생성할 수 있으며 우선 대기열이 적용됩니다.</li>
+              <li>FREE 이용자는 매일 {ORDINARY_DAILY_CREDITS.toLocaleString('ko-KR')}크레딧을 지급받습니다. 일반 일일 지급분은 한국 표준시 자정에 만료되고 이월되지 않습니다.</li>
+              <li>PRO는 월간 갱신·재가입 시 {PRO_PERIOD_CREDITS.toLocaleString('ko-KR')}크레딧과 활성 기간 중 매일 {PRO_DAILY_CREDITS.toLocaleString('ko-KR')}크레딧을 지급받습니다. 전환 당일에도 일반 지급분과 별도로 PRO 일일 크레딧이 지급됩니다.</li>
+              <li>PRO 적립분은 이월되며 PRO 만료 후에도 보존됩니다. 만료 시 ADVANCED 이용과 PRO 일일 지급은 종료됩니다.</li>
+              <li>FAST는 100크레딧, ADVANCED는 150크레딧부터 차감됩니다. ADVANCED 28 Steps 초과분은 1 Step당 10크레딧, 높은 해상도는 30크레딧, 이미지 편집은 30크레딧, 1,000자 이상 프롬프트는 20크레딧이 추가됩니다. 서버가 계산한 견적을 확인한 뒤 생성할 수 있습니다.</li>
+              <li>PRO 이용자는 동시에 2건까지 생성할 수 있으며 우선 대기열이 적용됩니다. 생성 가능 장수는 고정되지 않으며 잔액과 선택한 설정에 따라 달라집니다.</li>
               <li>일반 이용자는 동시에 1건의 이미지 생성만 처리됩니다.</li>
+              <li>기술적 실패는 예약 크레딧을 해제하거나 전액 반환합니다. 결과에 대한 주관적인 불만족은 반환 대상이 아닙니다.</li>
+              <li>현재 결제 기능은 준비 중이며 실제 결제는 지원하지 않습니다. PRO는 운영자가 부여합니다.</li>
               <li>위 제한은 서비스 운영 정책에 따라 변경될 수 있습니다.</li>
             </ul>
           </Section>
@@ -191,17 +199,17 @@ export default function TermsPage() {
             <ul style={ulStyle}>
               <li><strong>보관 항목</strong>: 프롬프트 텍스트, 생성 설정(비율/품질/steps/seed),
                   생성 시각, 썸네일 이미지(200×200)</li>
-              <li><strong>저장 안 함</strong>: 원본 이미지 (썸네일만 저장)</li>
-              <li><strong>보관 위치</strong>: 본 서비스가 운영하는 데이터베이스</li>
-              <li><strong>보관 기간</strong>: 최대 7일 (이후 자동 삭제)</li>
-              <li><strong>보관 한도</strong>: 이용자당 최대 30개 (초과 시 가장 오래된 기록부터 삭제)</li>
+              <li><strong>보관 항목 추가</strong>: 원본 이미지, 사용 크레딧, 다운로드 만료 시각</li>
+              <li><strong>보관 위치</strong>: 자체 서버의 원본 저장소 및 데이터베이스</li>
+              <li><strong>보관 기간</strong>: 생성 당시 FREE {FREE_ORIGINAL_RETENTION_DAYS}일, 활성 PRO {PRO_ORIGINAL_RETENTION_DAYS}일. 이미 생성된 원본의 보관 기간은 PRO 만료로 단축되지 않습니다. 화면에 표시되는 만료 시각을 확인하고 기간 내 다운로드해야 합니다.</li>
+              <li><strong>이전 썸네일 기록</strong>: 최대 {LEGACY_HISTORY_RETENTION_DAYS}일, 이용자당 최대 {LEGACY_HISTORY_LIMIT}개. 현재 원본 보관 기록과 구분하여 관리합니다.</li>
               <li><strong>접근 권한</strong>: 본인만 조회 가능. 다른 이용자의 기록은 열람할 수 없음</li>
               <li><strong>삭제 권리</strong>: 마이히스토리 페이지에서 언제든 개별 또는 전체 삭제 가능</li>
               <li><strong>회원 탈퇴 시</strong>: 모든 기록 즉시 삭제</li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
               생성 직후 원본 이미지는 작업 ID와 회원 ID를 연결한 접근 정보로 보호됩니다.
-              해당 정보와 GPU 서버의 원본 이미지는 최대 1시간 보관되며, 로그인한 생성자 본인만
+              해당 정보와 원본 저장소의 이미지는 위 보관 기간 동안 유지되며, 로그인한 생성자 본인만
               조회할 수 있습니다. 관리자도 다른 이용자의 원본 이미지를 일반 이미지 API로 열람할 수 없습니다.
             </p>
           </Section>
@@ -210,12 +218,11 @@ export default function TermsPage() {
             본 서비스는 부적절한 컨텐츠 생성을 방지하기 위해 다음의 검열 시스템을 운영합니다:
             <ul style={ulStyle}>
               <li><strong>가중치 기반 로컬 검사</strong>: 관리자가 단어별 위험 점수와 차단 기준을 실시간 관리</li>
-              <li><strong>자체 운영 Qwen3Guard 연동</strong>: 로컬 점수가 검토 기준 이상인 요청만 추가 분류</li>
+              <li><strong>자체 운영 Qwen3Guard 연동</strong>: 즉시 차단되지 않은 요청의 맥락 분류</li>
               <li><strong>AI 모델 자체 안전 장치</strong>: FLUX.2 모델 내장 안전 정렬</li>
             </ul>
             <p style={{ marginTop: '1rem' }}>
-              낮은 위험 점수의 일반 요청은 AI 분류를 생략합니다. 로컬 검사 결과가 검토 기준 이상인
-              경우에만 자체 운영 Qwen3Guard가 프롬프트를 분류하며, <strong>Safe</strong>와
+              선정성 즉시 차단을 통과한 요청은 자체 운영 Qwen3Guard가 프롬프트를 분류하며, <strong>Safe</strong>와
               <strong> Controversial</strong> 판정은 생성을 허용하고 <strong>Unsafe</strong> 판정만 차단합니다.
             </p>
           </Section>

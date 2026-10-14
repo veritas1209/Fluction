@@ -1,3 +1,7 @@
 allowBuilds:
-  esbuild: set this to true or false
-  unrs-resolver: set this to true or false
+  esbuild: true
+  unrs-resolver: true
+overrides:
+  sharp: 0.35.5
+  postcss: 8.5.23
+  source-map-js: 1.2.2

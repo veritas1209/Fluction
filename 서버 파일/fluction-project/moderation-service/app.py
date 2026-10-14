@@ -81,7 +81,9 @@ metrics = {
 
 
 def authorize(token: str | None) -> None:
-    if SHARED_TOKEN and not (token and hmac.compare_digest(token, SHARED_TOKEN)):
+    if len(SHARED_TOKEN) < 32:
+        raise HTTPException(status_code=503, detail="Service authentication is not configured")
+    if not (token and hmac.compare_digest(token, SHARED_TOKEN)):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
@@ -162,11 +164,15 @@ def load_model() -> None:
         torch.set_num_interop_threads(1)
     except RuntimeError:
         pass
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH, local_files_only=True)
+    tokenizer = AutoTokenizer.from_pretrained(
+        MODEL_PATH, local_files_only=True, trust_remote_code=False,
+    )
     model = AutoModelForCausalLM.from_pretrained(
         MODEL_PATH,
         local_files_only=True,
-        torch_dtype=torch.bfloat16,
+        trust_remote_code=False,
+        use_safetensors=True,
+        dtype=torch.bfloat16,
     ).to("cpu").eval()
     run_inference("A peaceful landscape under a clear night sky")
     model_loaded_at = time.time()
@@ -175,6 +181,8 @@ def load_model() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if len(SHARED_TOKEN) < 32:
+        raise RuntimeError("MODERATION_SHARED_TOKEN must contain at least 32 characters")
     await asyncio.to_thread(load_model)
     yield
 

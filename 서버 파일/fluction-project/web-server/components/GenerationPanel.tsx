@@ -43,6 +43,11 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
   const [proModalOpen, setProModalOpen] = useState(false);
   const proModalRef = useRef<HTMLDivElement>(null);
   const lockedTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobilePanelRef = useRef<HTMLElement>(null);
+  const mobileCloseRef = useRef(onMobileClose);
+  const proModalOpenRef = useRef(proModalOpen);
+  mobileCloseRef.current = onMobileClose;
+  proModalOpenRef.current = proModalOpen;
 
   useEffect(() => setPortalReady(true), []);
 
@@ -51,15 +56,39 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
     window.requestAnimationFrame(() => lockedTriggerRef.current?.focus());
   }, []);
 
-  // ESC로 모바일 패널 닫기
+  // A translated-offscreen panel is still keyboard-accessible unless made inert.
   useEffect(() => {
     if (!mobileOpen) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const panelElement = mobilePanelRef.current;
+    const media = window.matchMedia('(min-width: 1024px)');
+    const focusable = () => Array.from(panelElement?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) ?? []).filter(item => item.getClientRects().length > 0);
+    const frame = window.requestAnimationFrame(() => focusable()[0]?.focus());
+    const onResize = () => { if (media.matches) mobileCloseRef.current(); };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !proModalOpen) onMobileClose();
+      if (proModalOpenRef.current) return;
+      if (e.key === 'Escape') { e.preventDefault(); mobileCloseRef.current(); }
+      if (e.key !== 'Tab') return;
+      const items = focusable();
+      const first = items[0]; const last = items[items.length - 1];
+      if (!first || !panelElement?.contains(document.activeElement)
+        || (e.shiftKey && document.activeElement === first)
+        || (!e.shiftKey && document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [mobileOpen, onMobileClose, proModalOpen]);
+    media.addEventListener('change', onResize);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', onKey);
+      media.removeEventListener('change', onResize);
+      if (previousFocus?.isConnected && previousFocus.getClientRects().length > 0) previousFocus.focus();
+    };
+  }, [mobileOpen]);
 
   useEffect(() => {
     if (!proModalOpen) return;
@@ -277,7 +306,9 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           aria-hidden="true"
         />
       )}
-      <aside className={`panel-mobile ${mobileOpen ? 'open' : ''}`}>
+      <aside ref={mobilePanelRef} className={`panel-mobile ${mobileOpen ? 'open' : ''}`}
+        inert={!mobileOpen} aria-hidden={!mobileOpen} role="dialog" aria-modal={mobileOpen || undefined}
+        aria-label="생성 설정">
         <div className="mobile-header">
           <span className="mobile-title">설정</span>
           <button onClick={onMobileClose} className="close-btn" aria-label="닫기">

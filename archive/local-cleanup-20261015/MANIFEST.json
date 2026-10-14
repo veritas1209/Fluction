@@ -1,0 +1,77 @@
+[
+    {
+        "file":  "boundary-verification.json",
+        "bytes":  295,
+        "sha256":  "a47204cac7523f4cf88681be24bb6105715fb9cf1a88d1d4911e8c131510e184"
+    },
+    {
+        "file":  "build_detailed_plan.py",
+        "bytes":  156874,
+        "sha256":  "c0bd208b07bf84739653d92e7b9333e45ab4c519c998b49271a8dfdbe647671b"
+    },
+    {
+        "file":  "build_plan.py",
+        "bytes":  10589,
+        "sha256":  "4a0ecbbfa97cc4e52e78239f4124a287055935b7c732944fdd2e565c2b3d1ad4"
+    },
+    {
+        "file":  "final-server-check.log",
+        "bytes":  248,
+        "sha256":  "7bfeaae315b0249c7f270f1366cb1a479761c2907050c98b611179ef208f93c2"
+    },
+    {
+        "file":  "generate-desktop-after.png",
+        "bytes":  666560,
+        "sha256":  "4d84ec330107459ab869b4a794a24ae95a66c62cf108598f27c0338814a64d70"
+    },
+    {
+        "file":  "gpu-cutover.log",
+        "bytes":  809,
+        "sha256":  "08844baaa40fe6956e0d7ee41df678d7069c998fc2e898468c200a34dca2cc96"
+    },
+    {
+        "file":  "gpu-validation.json",
+        "bytes":  3228,
+        "sha256":  "4df5fa6bf1452975654a303647f993bf9615746334675a9fdd7cd6ac419a3dcf"
+    },
+    {
+        "file":  "lb-cutover.log",
+        "bytes":  112,
+        "sha256":  "df5eee9519cbe279af2b4e83c9f96f3e613ca6fceb5858945a695bc9f4528ddc"
+    },
+    {
+        "file":  "live-verification.json",
+        "bytes":  1119,
+        "sha256":  "475edfe8602aadc53666162807917b5d533a5530be5e5f2cbaebe83d914538b1"
+    },
+    {
+        "file":  "mobile-closed-after.png",
+        "bytes":  166340,
+        "sha256":  "b941a2b9d9592658d4bc7dd2f2e7abdc83eafd7e36074ea2d53d302180b65a7d"
+    },
+    {
+        "file":  "README.md",
+        "bytes":  1545,
+        "sha256":  "c772339061d99c3c00a9b008e9ab1ca96dd96cdee57ddadccb6491661f71ada0"
+    },
+    {
+        "file":  "security-findings-before-patch.md",
+        "bytes":  18138,
+        "sha256":  "29388bac1f135dbaa1a5941b88f11ce05397e023ff26b04eb8d8c0163958c0c5"
+    },
+    {
+        "file":  "server-contract-tests.log",
+        "bytes":  1993,
+        "sha256":  "d082d5f82b3270ba1f8b231a99dab55fe89cce72597f1c7b9e36ff162873dbaa"
+    },
+    {
+        "file":  "ui-verification.json",
+        "bytes":  948,
+        "sha256":  "885be1db0bc449cf59edbf90ca02a351e8825c953ee6e1132c537fc2747451cd"
+    },
+    {
+        "file":  "web-moderation-integration.log",
+        "bytes":  180,
+        "sha256":  "bb2bc017aa00ea05f9e5728094fce288fd69db39f83ed7aa3bbffc2f2a80485e"
+    }
+]

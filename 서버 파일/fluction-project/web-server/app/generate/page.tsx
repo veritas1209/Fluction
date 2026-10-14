@@ -19,6 +19,7 @@ import {
   normalizeStepsForProfile,
 } from '@/lib/generation-profile';
 import type { CreditAccountView, CreditQuote } from '@/lib/credits';
+import { GenerationRequestScope, readApiResponse, retryAfterMilliseconds } from '@/lib/generation-client';
 
 const QUALITY_WIDTH_SCALE: Record<Quality, number> = {
   low:    0.65,
@@ -92,6 +93,9 @@ function GenerateInner() {
   const [queueWait, setQueueWait] = useState<number | null>(null);
   const recoveryBusy = useRef(false);
   const recoveredIds = useRef(new Set<string>());
+  const requestScope = useRef(new GenerationRequestScope());
+  const executionBusy = useRef(false);
+  const retryNotBefore = useRef(0);
   const runtimeRef = useRef({ generating, recoveryRequestId, authUserId });
   runtimeRef.current = { generating, recoveryRequestId, authUserId };
 
@@ -131,8 +135,8 @@ function GenerateInner() {
           signal: controller.signal,
         }),
       ]);
-      const data = await response.json();
-      const accountData = accountResponse.ok ? await accountResponse.json() : null;
+      const data = await readApiResponse(response);
+      const accountData = accountResponse.ok ? await readApiResponse(accountResponse) : null;
       if (!response.ok || !isPublicGenerationProfile(data.profile)) {
         throw new Error('invalid generation profile response');
       }
@@ -226,7 +230,7 @@ function GenerateInner() {
             hasReferenceImage: Boolean(referenceFile),
           }),
         });
-        const data = await response.json();
+        const data = await readApiResponse(response);
         if (quoteRequestRef.current !== requestId) return;
         if (!response.ok || !isQuoteResponse(data)) {
           setQuoteError(data?.error || '크레딧 견적을 불러오지 못했습니다');
@@ -258,6 +262,10 @@ function GenerateInner() {
 
   useEffect(() => {
     if (!authResolved) return;
+    requestScope.current.invalidate();
+    setGenerating(false);
+    setRecoveryRequestId(null);
+    setRetryIntent(null);
     try {
       const saved = window.sessionStorage.getItem(PENDING_GENERATION_KEY);
       if (!saved) return;
@@ -267,6 +275,7 @@ function GenerateInner() {
         && typeof parsed.ownerUserId === 'string'
         && parsed.ownerUserId === authUserId
       ) {
+        requestScope.current.select(parsed.requestId, authUserId);
         setRecoveryRequestId(parsed.requestId);
         setError('페이지 새로고침 전에 진행 중이던 작업이 있습니다. 서버에서 같은 작업 상태를 복구할 수 있습니다.');
       } else {
@@ -452,9 +461,11 @@ function GenerateInner() {
   };
 
   const recoverGeneration = async (requestId: string, poll = false) => {
-    if (recoveryBusy.current) return;
-    recoveryBusy.current = true;
+    if (recoveryBusy.current || Date.now() < retryNotBefore.current) return;
     const owner = authUserId;
+    const token = requestScope.current.select(requestId, owner);
+    const isCurrent = () => requestScope.current.isCurrent(token) && runtimeRef.current.authUserId === owner;
+    recoveryBusy.current = true;
     setGenerating(true);
     setRecoveryRequestId(requestId);
     setError('');
@@ -462,7 +473,7 @@ function GenerateInner() {
     const attempts = poll ? 8 : 1;
     try {
       for (let attempt = 0; attempt < attempts; attempt += 1) {
-        if (document.hidden || runtimeRef.current.authUserId !== owner) return;
+        if (document.hidden || !isCurrent()) return;
         let response: Response;
         try {
           response = await fetch(`/api/generate?requestId=${encodeURIComponent(requestId)}`, {
@@ -471,6 +482,7 @@ function GenerateInner() {
             signal: AbortSignal.timeout(20_000),
           });
         } catch {
+          if (!isCurrent()) return;
           if (attempt + 1 < attempts) {
             await new Promise((resolve) => window.setTimeout(resolve, 1_500));
             continue;
@@ -478,8 +490,13 @@ function GenerateInner() {
           setError('작업 상태 서버에 연결하지 못했습니다. 같은 작업 ID를 보존했습니다.');
           return;
         }
-        const data = await response.json();
-        if (runtimeRef.current.authUserId !== owner) return;
+        const data = await readApiResponse(response);
+        if (!isCurrent()) return;
+        if (response.status === 429) {
+          retryNotBefore.current = Date.now() + retryAfterMilliseconds(response);
+          setError(data.error || '상태 조회가 잠시 제한되었습니다. 같은 작업을 잠시 후 다시 확인합니다.');
+          return;
+        }
         if (isCreditAccountView(data.account)) {
           setAccount(data.account);
           setQuoteRefreshNonce((value) => value + 1);
@@ -487,7 +504,7 @@ function GenerateInner() {
         }
         if (response.ok && Array.isArray(data.images) && data.images.length > 0) {
           const { blobUrls, blobs } = await toBlobUrls(data.images);
-          if (runtimeRef.current.authUserId !== owner) {
+          if (!isCurrent()) {
             blobUrls.forEach(url => URL.revokeObjectURL(url));
             return;
           }
@@ -504,7 +521,7 @@ function GenerateInner() {
                 }
               } catch (historyError) { console.error('[history recovery save]', historyError); }
             }
-            if (runtimeRef.current.authUserId !== owner) {
+            if (!isCurrent()) {
               blobUrls.forEach(url => URL.revokeObjectURL(url));
               return;
             }
@@ -549,14 +566,20 @@ function GenerateInner() {
         }
       }
       setRefundNotice('작업이 계속 진행 중입니다. 자동으로 상태를 다시 확인합니다.');
+    } catch {
+      if (isCurrent()) setError('작업 상태를 확인하지 못했습니다. 같은 작업 ID는 보존됩니다.');
     } finally {
       recoveryBusy.current = false;
-      setGenerating(false);
+      if (isCurrent()) setGenerating(false);
     }
   };
 
   const executeGeneration = async (intent: GenerationIntent) => {
-    if (generating) return;
+    if (generating || executionBusy.current) return;
+    executionBusy.current = true;
+    const owner = authUserId;
+    const token = requestScope.current.select(intent.requestId, owner);
+    const isCurrent = () => requestScope.current.isCurrent(token) && runtimeRef.current.authUserId === owner;
     setError('');
     setRefundNotice('');
     setGenerating(true);
@@ -594,7 +617,15 @@ function GenerateInner() {
       }
 
       const res = await fetch('/api/generate', { method: 'POST', headers, body, credentials: 'include' });
-      const data = await res.json();
+      const data = await readApiResponse(res);
+      if (!isCurrent()) return;
+      if (data.code === 'INVALID_RESPONSE') {
+        keepForRetry = true;
+        setRecoveryRequestId(intent.requestId);
+        setRetryIntent(intent);
+        setError('서버 응답을 확인하지 못했습니다. 같은 작업 ID로 상태를 다시 확인합니다.');
+        return;
+      }
       window.dispatchEvent(new Event('user:refresh'));
       setQuoteRefreshNonce((value) => value + 1);
       if (isCreditAccountView(data.account)) setAccount(data.account);
@@ -627,7 +658,11 @@ function GenerateInner() {
         return;
       }
       if (res.status === 429) {
-        setError(data.error || '요청이 거부되었습니다');
+        // Application limits may refer to an already submitted intent; proxy rejection does not.
+        keepForRetry = data.pending === true;
+        if (keepForRetry) { setRecoveryRequestId(intent.requestId); setRetryIntent(intent); }
+        retryNotBefore.current = Date.now() + retryAfterMilliseconds(res);
+        setError(data.error || '요청이 많아 잠시 제한되었습니다. 잠시 후 다시 시도해주세요.');
         return;
       }
       if (res.status === 502 && data.code === 'GENERATION_TECHNICAL_FAILURE') {
@@ -647,6 +682,7 @@ function GenerateInner() {
 
       if (data.images && Array.isArray(data.images)) {
         const { blobUrls, blobs } = await toBlobUrls(data.images);
+        if (!isCurrent()) { blobUrls.forEach(url => URL.revokeObjectURL(url)); return; }
         if (blobUrls.length === 0) {
           if (typeof data.job_id === 'string') {
             try {
@@ -657,7 +693,8 @@ function GenerateInner() {
                 credentials: 'include',
                 keepalive: true,
               });
-              const refundData = await refundResponse.json();
+              const refundData = await readApiResponse(refundResponse);
+              if (!isCurrent()) return;
               if (isCreditAccountView(refundData.account)) {
                 setAccount(refundData.account);
                 setQuoteRefreshNonce((value) => value + 1);
@@ -689,17 +726,22 @@ function GenerateInner() {
         setError(data.detail || data.error || '이미지 생성에 실패했습니다');
       }
     } catch {
+      if (!isCurrent()) return;
       keepForRetry = true;
       setRecoveryRequestId(intent.requestId);
       setRetryIntent(intent);
       setError('이미지 생성 중 연결이 끊겼습니다. 같은 작업 ID로 안전하게 다시 시도할 수 있습니다.');
     } finally {
-      if (!keepForRetry) {
-        clearPendingGeneration();
-        setRetryIntent(null);
-        setRecoveryRequestId(null);
+      executionBusy.current = false;
+      if (isCurrent()) {
+        // Recovery may have completed inside this POST. Do not resurrect its pending state.
+        if (!keepForRetry || recoveredIds.current.has(intent.requestId)) {
+          clearPendingGeneration();
+          setRetryIntent(null);
+          setRecoveryRequestId(null);
+        }
+        setGenerating(false);
       }
-      setGenerating(false);
     }
   };
 
@@ -743,19 +785,10 @@ function GenerateInner() {
       checking = true;
       try {
         const status = await fetch('/api/generate', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-        if (status.ok) { const data = await status.json(); if (alive) setQueueWait(typeof data.estimated_wait_seconds === 'number' ? data.estimated_wait_seconds : null); }
+        if (status.ok) { const data = await readApiResponse(status); if (alive) setQueueWait(typeof data.estimated_wait_seconds === 'number' ? data.estimated_wait_seconds : null); }
         if (!alive || runtimeRef.current.generating || recoveryBusy.current) return;
-        let id = runtimeRef.current.recoveryRequestId;
-        if (!id) {
-          const response = await fetch('/api/generate/active', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-          if (!response.ok || !alive) return;
-          const data = await response.json();
-          id = data.request?.requestId || null;
-          if (id && !recoveredIds.current.has(id)) {
-            if (VALID_RATIOS.includes(data.request.ratio)) setDisplayRatio(data.request.ratio);
-            if (VALID_QUALITIES.includes(data.request.quality)) setDisplayQuality(data.request.quality);
-          }
-        }
+        // sessionStorage belongs to this tab. Never auto-adopt the user's latest job.
+        const id = runtimeRef.current.recoveryRequestId;
         if (alive && id && !recoveredIds.current.has(id) && !runtimeRef.current.generating) void resumeRef.current(id, true);
       } catch { /* A network interruption is not a failed generation. Retry the same job. */ }
       finally { checking = false; }

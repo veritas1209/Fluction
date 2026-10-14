@@ -6,6 +6,7 @@ import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
 import Generation from '@/models/Generation';
 import GeneratedImageAccess from '@/models/GeneratedImageAccess';
+import WebSession from '@/models/WebSession';
 import { removeOriginalHistory } from '@/lib/original-history';
 
 export async function POST(req: NextRequest) {
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
       User.findByIdAndDelete(payload.userId),
       Generation.deleteMany({ userId: payload.userId }),
       GeneratedImageAccess.deleteMany({ userId: payload.userId }),
+      WebSession.deleteMany({ userId: payload.userId }),
     ]);
 
     // 세션 쿠키 삭제

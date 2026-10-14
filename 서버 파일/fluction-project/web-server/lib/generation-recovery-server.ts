@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import sharp from 'sharp';
+import sharp from '@/lib/image-decoder';
 import { connectDB } from '@/lib/mongodb';
 import {
   attachCreditReservationJob,

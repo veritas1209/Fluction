@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import User from '@/models/User';
 import { validateUsername } from '@/lib/validate';
+import { allowUsernameCheck } from '@/lib/username-throttle';
 
 // 회원가입 시 아이디 중복 체크용
 // GET /api/auth/check-username?username=xxx
@@ -21,6 +22,10 @@ export async function GET(req: NextRequest) {
     }
 
     await connectDB();
+    if (!await allowUsernameCheck(req.headers)) {
+      return NextResponse.json({error:'요청이 많습니다. 잠시 후 다시 시도해주세요.',code:'RATE_LIMITED'},
+        {status:429,headers:{'Retry-After':'60','Cache-Control':'no-store'}});
+    }
     const existing = await User.findOne({ username }).lean();
 
     return NextResponse.json({
