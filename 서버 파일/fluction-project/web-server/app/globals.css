@@ -388,3 +388,18 @@ code {
     padding: 1.5rem !important;
   }
 }
+
+
+/* Interface chrome is not selectable; editable/user content remains copyable. */
+h1, h2, h3, h4, h5, h6,
+button, [role='button'], label, legend, summary,
+.site-navbar, .home-ui, .ui-copy {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input, textarea, [contenteditable='true'],
+[data-selectable], .selectable-text {
+  -webkit-user-select: text;
+  user-select: text;
+}

@@ -1,7 +1,7 @@
 'use client';
 
 import Navbar from '@/components/Navbar';
-import FluctionSphere from '@/components/FluctionSphere';
+import MilkyWayBackground from '@/components/MilkyWayBackground';
 import CosmicBackground from '@/components/CosmicBackground';
 import Link from 'next/link';
 import SpaceGallery, { type GalleryItem } from '@/components/SpaceGallery';
@@ -110,9 +110,9 @@ export default function Home() {
       <CosmicBackground position="center" />
       <Navbar variant="default" />
 
-      <FluctionSphere scrollSync position="center" />
+      <MilkyWayBackground paused={galleryModalOpen} />
 
-      <main style={{ position: 'relative', zIndex: 1, paddingTop: '72px' }}>
+      <main className="home-ui" style={{ position: 'relative', zIndex: 1, paddingTop: '72px' }}>
         {/* ─────────── HERO ─────────── */}
         <section className="home-hero">
           <div className="home-hero-copy fade-in-up" style={{ animationDelay: '0.2s', opacity: 0 }}>
@@ -756,7 +756,7 @@ function GalleryModal({
           </div>
           <aside className="home-modal-telemetry">
             <div className="home-telemetry-label">PROMPT DATA</div>
-            <p className="home-modal-prompt">{item.prompt}</p>
+            <p className="home-modal-prompt" data-selectable>{item.prompt}</p>
             <div className="home-modal-controls">
               <button type="button" className="home-modal-nav" onClick={onPrevious} aria-label="이전 이미지">←</button>
               <button type="button" className="home-modal-nav" onClick={onNext} aria-label="다음 이미지">→</button>
