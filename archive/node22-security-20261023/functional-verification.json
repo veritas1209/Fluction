@@ -1,0 +1,96 @@
+{
+  "date": "2026-10-23",
+  "runtime": "v22.23.4",
+  "scope": "real HTTPS API login, generation, reference-image edit, download, credits, logout",
+  "tests": [
+    {
+      "name": "page_responses",
+      "passed": true,
+      "paths": [
+        "/",
+        "/login",
+        "/generate"
+      ]
+    },
+    {
+      "name": "login_and_session",
+      "passed": true,
+      "http_status": 200,
+      "initial_qa_credits": 1000
+    },
+    {
+      "name": "generation_text",
+      "passed": true,
+      "mode": "text",
+      "steps": 8,
+      "width": 1280,
+      "height": 720,
+      "bytes": 1687745,
+      "sha256": "609640eb7113ed4336c71a1ccc95cdc2f57efc5f6870b35e738477d7b06f2156",
+      "credits": 100,
+      "elapsed_seconds": 17.47
+    },
+    {
+      "name": "generation_image",
+      "passed": true,
+      "mode": "image",
+      "steps": 8,
+      "width": 1280,
+      "height": 720,
+      "bytes": 1660622,
+      "sha256": "505a5dad9a55871deac6939d663b1ff6d17f1757d6c8fce11474f27476b4e880",
+      "credits": 130,
+      "elapsed_seconds": 26.78
+    },
+    {
+      "name": "credit_accounting",
+      "passed": true,
+      "total_charged": 230,
+      "qa_credits_after": 770,
+      "real_user_credits_touched": false
+    },
+    {
+      "name": "repeat_download_stable",
+      "passed": true
+    },
+    {
+      "name": "history",
+      "passed": true,
+      "entries": 2
+    },
+    {
+      "name": "logout_session_revocation",
+      "passed": true,
+      "replay_status": 401
+    },
+    {
+      "name": "relogin",
+      "passed": true
+    }
+  ],
+  "images": [
+    {
+      "mode": "text",
+      "steps": 8,
+      "width": 1280,
+      "height": 720,
+      "bytes": 1687745,
+      "sha256": "609640eb7113ed4336c71a1ccc95cdc2f57efc5f6870b35e738477d7b06f2156",
+      "credits": 100,
+      "elapsed_seconds": 17.47
+    },
+    {
+      "mode": "image",
+      "steps": 8,
+      "width": 1280,
+      "height": 720,
+      "bytes": 1660622,
+      "sha256": "505a5dad9a55871deac6939d663b1ff6d17f1757d6c8fce11474f27476b4e880",
+      "credits": 130,
+      "elapsed_seconds": 26.78
+    }
+  ],
+  "existing_user_credentials_changed": false,
+  "passed": true,
+  "temporary_qa_account_deleted": true
+}
