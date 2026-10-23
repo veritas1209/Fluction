@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import styles from './cosmic.module.css';
 
 /**
@@ -21,6 +21,8 @@ interface Props {
   position?: 'center' | 'right';
   /** Stable, deterministic backdrop for image workspaces (no composited motion). */
   still?: boolean;
+  /** Allow the original motion only on desktop/fine-pointer workspaces. */
+  desktopMotion?: boolean;
 }
 
 interface StarData {
@@ -59,16 +61,28 @@ function generateStars(count: number, seed: number): StarData[] {
   return stars;
 }
 
-export default function CosmicBackground({ position = 'center', still = false }: Props) {
+export default function CosmicBackground({ position = 'center', still = false, desktopMotion = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const layer1Ref = useRef<HTMLDivElement>(null); // 먼 별
   const layer2Ref = useRef<HTMLDivElement>(null); // 중간 별
   const layer3Ref = useRef<HTMLDivElement>(null); // 가까운 별
+  // SSR and the first client render use the same quiet background. Resolve the
+  // viewport after mount, and react to resizing/accessibility changes in place.
+  const [desktopCanAnimate, setDesktopCanAnimate] = useState(false);
+  useEffect(() => {
+    if (!desktopMotion) return;
+    const query = window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+    const update = () => setDesktopCanAnimate(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, [desktopMotion]);
+  const stationary = still && !(desktopMotion && desktopCanAnimate);
 
   // 별 데이터 (마운트 시 한 번만 생성, deterministic)
   const isMobile = typeof window !== 'undefined' &&
     /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-  const total = still ? 80 : isMobile ? 200 : 500;
+  const total = stationary ? 80 : isMobile ? 200 : 500;
   // 레이어별 분배: 먼 50%, 중간 30%, 가까운 20%
   const farCount = Math.floor(total * 0.5);
   const midCount = Math.floor(total * 0.3);
@@ -80,7 +94,7 @@ export default function CosmicBackground({ position = 'center', still = false }:
 
   // 마우스가 움직인 뒤 레이어가 목표 위치에 도달할 때까지만 RAF를 사용한다.
   useEffect(() => {
-    if (still) return;
+    if (stationary) return;
     let rafId = 0;
     let targetX = 0, targetY = 0;
     let currentX = 0, currentY = 0;
@@ -127,7 +141,7 @@ export default function CosmicBackground({ position = 'center', still = false }:
       window.removeEventListener('mousemove', onMouseMove);
       cancelAnimationFrame(rafId);
     };
-  }, [still]);
+  }, [stationary]);
 
   // 위치 — 로그인 페이지일 땐 우측으로 이동 (구체와 동일)
   const offsetX = position === 'right' ? '20vw' : '0';
@@ -135,7 +149,9 @@ export default function CosmicBackground({ position = 'center', still = false }:
   return (
     <div
       ref={containerRef}
-      className={still ? `${styles.cosmos} ${styles.still}` : styles.cosmos}
+      className={stationary ? `${styles.cosmos} ${styles.still}` : styles.cosmos}
+      data-cosmic-background
+      data-motion={stationary ? 'still' : 'animated'}
       style={{
         // CSS variable로 X 오프셋 주입
         ['--cosmos-offset-x' as string]: offsetX,

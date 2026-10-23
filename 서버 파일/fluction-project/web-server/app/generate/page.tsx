@@ -814,7 +814,7 @@ function GenerateInner() {
 
   return (
     <div className="generation-workspace">
-      <CosmicBackground position="center" still />
+      <CosmicBackground position="center" still desktopMotion />
       <Navbar variant="authenticated" />
 
       <GenerationPanel
@@ -959,7 +959,7 @@ function GenerateInner() {
             bottom: 0,
             right: 0,
             padding: '1rem 1rem 1.5rem',
-            background: 'linear-gradient(to top, var(--bg-base) 60%, transparent)',
+            background: 'transparent',
             zIndex: 10,
           }}
         >
@@ -1116,6 +1116,22 @@ function GenerateInner() {
           position: relative;
           isolation: isolate;
           min-height: 100svh;
+        }
+        /* A broad, translucent fade supports the composer without painting a
+           solid black strip over the star field. No blur/composited motion. */
+        .prompt-bar::before {
+          content: '';
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          height: clamp(180px, 24svh, 320px);
+          background: linear-gradient(to top,
+            rgba(2, 6, 10, 0.38) 0%,
+            rgba(2, 6, 10, 0.16) 42%,
+            rgba(2, 6, 10, 0) 100%);
+          pointer-events: none;
+          z-index: -1;
         }
         .queue-wait-notice {
           width: 100%; max-width: 820px; margin: 0 0 1rem; padding: .75rem 1rem;
