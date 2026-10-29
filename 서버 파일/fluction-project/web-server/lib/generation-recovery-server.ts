@@ -16,8 +16,9 @@ import GeneratedImageAccess from '@/models/GeneratedImageAccess';
 import GenerationRequest from '@/models/GenerationRequest';
 import { persistOriginalDelivery } from '@/lib/original-delivery';
 import { cleanupOriginals, originalStoreEnabled, OriginalCapacityError, readBoundedImage, readOriginal } from '@/lib/original-store';
+import { storedGenerationFailure } from '@/lib/generation-failure';
 
-const LB_URL = process.env.LB_URL || 'http://172.141.0.208:8000';
+const LB_URL = process.env.LB_URL || 'http://127.0.0.1:8000';
 const LB_TOKEN = process.env.LB_SHARED_TOKEN || '';
 const FETCH_TIMEOUT_MS = Math.max(1000, Math.min(30000, Number(process.env.GENERATION_RECOVERY_FETCH_TIMEOUT_MS || 10000)));
 const NODE_ID = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -38,6 +39,7 @@ type Job = {
   job_id?: string;
   state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   result?: { images?: string[] };
+  error?: string;
 };
 export type GenerationRecoveryOutcome =
   | 'pending'
@@ -313,7 +315,7 @@ export async function recoverGenerationRequest(
     await releaseSlot(userId, operationId);
     await GenerationRequest.updateOne(
       { operationId, userId },
-      { $set: { state: 'failed', prompt: null, failureCode: job.state.toUpperCase(), updatedAt: new Date() } },
+      { $set: { state: 'failed', prompt: null, failureCode: storedGenerationFailure(job.error, job.state.toUpperCase()), updatedAt: new Date() } },
     );
     return { operationId, outcome: 'failed', jobId, recoveredJob };
   }

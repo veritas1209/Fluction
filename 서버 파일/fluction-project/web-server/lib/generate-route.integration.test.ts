@@ -18,6 +18,7 @@ import ModerationPolicy from '@/models/ModerationPolicy';
 import * as generateRoute from '@/app/api/generate/route';
 import * as imageRoute from '@/app/api/image/route';
 import * as activeRoute from '@/app/api/generate/active/route';
+import * as captionRoute from '@/app/api/internal/prompt-moderation/route';
 
 const uri = process.env.CREDITS_TEST_MONGODB_URI;
 if (!uri || !uri.endsWith('/fluction_credits_test_20260908')) {
@@ -34,16 +35,25 @@ const png = Buffer.from(
   'base64',
 );
 let fetchHandler: (url: string, init?: RequestInit) => Promise<Response>;
+let modelReviewCalls = 0;
+let modelReviewBlocked = false;
+let pausedFixture = false;
 
 globalThis.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   assert.ok(url.startsWith('http://127.0.0.1:1/'), 'external HTTP is forbidden in route integration tests: ' + url);
-  if (new URL(url).pathname === '/moderate') return Response.json({ severity: 'safe', decision: 'allow', categories: [] });
+  if (new URL(url).pathname === '/status') return Response.json({ ai_paused: pausedFixture, queue_length: 0, estimated_wait_seconds: 0 });
+  if (new URL(url).pathname === '/moderate') {
+    modelReviewCalls += 1;
+    return Response.json(modelReviewBlocked
+      ? { severity: 'unsafe', decision: 'block', categories: ['test-only'] }
+      : { severity: 'safe', decision: 'allow', categories: [] });
+  }
   return fetchHandler(url, init);
 };
 
-async function createUser(suffix: string) {
-  const user = await User.create({ username: prefix + suffix, password: 'test-only', role: 'user' });
+async function createUser(suffix: string, role: 'user' | 'pro' | 'admin' = 'user') {
+  const user = await User.create({ username: prefix + suffix, password: 'test-only', role });
   return { user, token: await signToken({ userId: String(user._id), username: user.username, sessionVersion: user.sessionVersion ?? 0 }) };
 }
 
@@ -103,9 +113,290 @@ before(async () => {
   moderation.invalidateModerationPolicyCache();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  process.env.FLUCTION_GENERATION_ENGINE = 'flux2';
+  await ModerationPolicy.updateOne({ key: 'default' }, { $set: { adminBypass: false } });
   moderation.invalidateModerationPolicyCache();
+  modelReviewCalls = 0;
+  modelReviewBlocked = false;
+  pausedFixture = false;
   fetchHandler = async (url) => { throw new Error('unexpected mocked LB request: ' + url); };
+});
+
+test('FLUX3 generation keeps idempotency and old-engine replay after rollback', async () => {
+  process.env.FLUCTION_GENERATION_ENGINE = 'flux3';
+  const { token } = await createUser('flux3-replay');
+  const requestId = operationPrefix + '000000000901';
+  const jobId = '90100000000000000000000000000001';
+  successfulJob(jobId);
+  const handler = fetchHandler;
+  let capturedSteps: number | undefined;
+  fetchHandler = async (url, init) => {
+    if (new URL(url).pathname === '/jobs' && init?.method === 'POST') {
+      const submitted = JSON.parse(String(init.body)) as { prompt: { __fluction_flux3__: { steps: number } } };
+      capturedSteps = submitted.prompt.__fluction_flux3__.steps;
+    }
+    return handler(url, init);
+  };
+  const body = { ...baseBody(requestId), steps: 16 };
+  const first = await generateRoute.POST(jsonRequest(token, body));
+  assert.equal(first.status, 200, JSON.stringify(await first.clone().json()));
+  assert.equal(capturedSteps, 16);
+  const operation = await CreditOperation.findOne({ operationId: requestId }).lean<{ quote: { totalCredits: number } }>();
+  assert.ok(operation);
+  assert.equal(operation.quote.totalCredits, 100);
+  const row = await GenerationRequest.findOne({ operationId: requestId }).lean<{ engine: string }>();
+  assert.equal(row?.engine, 'flux3');
+  process.env.FLUCTION_GENERATION_ENGINE = 'flux2';
+  assert.equal((await generateRoute.POST(jsonRequest(token, body))).status, 200);
+  assert.equal(await CreditOperation.countDocuments({ operationId: requestId }), 1);
+});
+
+test('FLUX3 edit uses a normalized asset, charges 130 and refunds technical failure', async () => {
+  process.env.FLUCTION_GENERATION_ENGINE = 'flux3';
+  const { user, token } = await createUser('flux3-edit');
+  const requestId = operationPrefix + '000000000902';
+  const jobId = '90200000000000000000000000000001';
+  successfulJob(jobId);
+  const handler = fetchHandler;
+  fetchHandler = async (url, init) => {
+    const pathname = new URL(url).pathname;
+    if (pathname === '/assets') return Response.json({ asset_id: 'a'.repeat(32) }, { status: 201 });
+    if (pathname === '/jobs' && init?.method === 'POST') {
+      const submitted = JSON.parse(String(init.body));
+      assert.equal(submitted.prompt.__fluction_flux3__.reference, '__FLUCTION_ASSET_0__');
+      assert.deepEqual(submitted.assets, ['a'.repeat(32)]);
+    }
+    if (pathname === '/jobs/' + jobId) return Response.json({ job_id: jobId, state: 'failed', error: 'test-only failure' });
+    return handler(url, init);
+  };
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ ...baseBody(requestId), steps: 16 })) form.set(key, String(value));
+  form.set('referenceImage', new File([png], 'test.png', { type: 'image/png' }));
+  const response = await generateRoute.POST(new NextRequest('http://localhost/api/generate', {
+    method: 'POST', headers: { Cookie: 'session=' + token }, body: form,
+  }));
+  assert.equal(response.status, 502, JSON.stringify(await response.clone().json()));
+  const op = await CreditOperation.findOne({ operationId: requestId }).lean<{ state: string; quote: { totalCredits: number } }>();
+  assert.ok(op);
+  assert.equal(op.quote.totalCredits, 130);
+  assert.ok(['released', 'refunded'].includes(op.state));
+  assert.equal((await engine.getCreditAccount(String(user._id))).balances.available, 1000);
+});
+
+test('expanded-caption review is authenticated, scoped and fail-closed', async () => {
+  process.env.FLUCTION_GENERATION_ENGINE = 'flux3';
+  process.env.GENERATION_PIPELINE_TOKEN = 't'.repeat(64);
+  const { user, token } = await createUser('flux3-review');
+  const requestId = operationPrefix + '000000000903';
+  const jobId = '90300000000000000000000000000001';
+  successfulJob(jobId);
+  const submitted = await generateRoute.POST(new NextRequest('http://localhost/api/generate', {
+    method: 'POST', headers: { Cookie: 'session=' + token, 'Content-Type': 'application/json', Prefer: 'respond-async' },
+    body: JSON.stringify({ ...baseBody(requestId), steps: 16 }),
+  }));
+  assert.equal(submitted.status, 202);
+  function review(prompt: string, auth = true, job = jobId) {
+    return captionRoute.POST(new NextRequest('http://localhost/api/internal/prompt-moderation', {
+      method: 'POST', headers: { 'Content-Type': 'application/json',
+        ...(auth ? { 'X-Generation-Pipeline-Token': 't'.repeat(64) } : {}) },
+      body: JSON.stringify({ prompt, operation_id: requestId, user_id: String(user._id), job_id: job }),
+    }));
+  }
+  assert.equal((await review('safe caption', false)).status, 403);
+  assert.equal((await review('safe caption', true, 'f'.repeat(32))).status, 409);
+  assert.equal((await (await review('safe scene caption')).json()).allowed, true);
+  const denied = await (await review('blockedtest scene caption')).json();
+  assert.equal(denied.allowed, false);
+  assert.deepEqual(denied.moderation, { code: 'MODERATION_BLOCKED', stage: 'expanded', source: 'term', category: 'sexual' });
+  await GenerationRequest.updateOne({ operationId: requestId }, { $set: { state: 'failed' } });
+  assert.equal((await review('safe scene caption')).status, 409);
+});
+
+test('expanded-caption admin bypass honors current DB role and the enabled policy', async () => {
+  process.env.FLUCTION_GENERATION_ENGINE = 'flux3';
+  process.env.GENERATION_PIPELINE_TOKEN = 't'.repeat(64);
+  await ModerationPolicy.updateOne({ key: 'default' }, { $set: { adminBypass: true } });
+  moderation.invalidateModerationPolicyCache();
+  modelReviewBlocked = true;
+  const { user, token } = await createUser('flux3-admin-review', 'admin');
+  const requestId = operationPrefix + '000000000904';
+  const jobId = '90400000000000000000000000000001';
+  successfulJob(jobId);
+  const submitted = await generateRoute.POST(new NextRequest('http://localhost/api/generate', {
+    method: 'POST', headers: { Cookie: 'session=' + token, 'Content-Type': 'application/json', Prefer: 'respond-async' },
+    body: JSON.stringify({ ...baseBody(requestId, 'blockedtest original prompt'), steps: 16 }),
+  }));
+  assert.equal(submitted.status, 202);
+  assert.equal(modelReviewCalls, 0, 'admin original request bypass must not call Qwen');
+
+  const review = (prompt: string, job = jobId, owner = String(user._id)) => captionRoute.POST(new NextRequest(
+    'http://localhost/api/internal/prompt-moderation', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Generation-Pipeline-Token': 't'.repeat(64) },
+      body: JSON.stringify({ prompt, operation_id: requestId, user_id: owner, job_id: job,
+        isAdmin: true, role: 'admin' }),
+    }));
+  const blockedCaption = 'blockedtest expanded scene caption';
+  assert.equal((await (await review(blockedCaption)).json()).allowed, true);
+  assert.equal(modelReviewCalls, 0, 'admin expanded caption bypass must not call Qwen');
+  assert.equal((await review(blockedCaption, 'f'.repeat(32))).status, 409, 'admin bypass cannot bypass job ownership');
+  assert.equal((await review(blockedCaption, jobId, 'f'.repeat(24))).status, 409);
+
+  await ModerationPolicy.updateOne({ key: 'default' }, { $set: { adminBypass: false } });
+  moderation.invalidateModerationPolicyCache();
+  assert.equal((await (await review(blockedCaption)).json()).allowed, false, 'disabled bypass restores term checking');
+  assert.equal((await (await review('ordinary-looking expanded caption')).json()).allowed, false, 'disabled bypass restores Qwen');
+  assert.equal(modelReviewCalls, 1);
+
+  await ModerationPolicy.updateOne({ key: 'default' }, { $set: { adminBypass: true } });
+  moderation.invalidateModerationPolicyCache();
+  for (const role of ['user', 'pro']) {
+    await User.updateOne({ _id: user._id }, { $set: { role } });
+    assert.equal((await (await review(blockedCaption)).json()).allowed, false, `${role} cannot spoof admin role`);
+    assert.equal((await (await review('ordinary-looking expanded caption')).json()).allowed, false, `${role} still goes through Qwen`);
+  }
+  assert.equal(modelReviewCalls, 3);
+});
+
+test('blocked input explains the term or AI decision and never reserves credits', async () => {
+  const { user, token } = await createUser('moderation-message-input');
+  for (const [suffix, prompt, source] of [
+    ['911', 'blockedtest input', 'term'], ['912', 'ordinary-looking input', 'ai'],
+  ]) {
+    modelReviewBlocked = true;
+    const id = operationPrefix + '000000000' + suffix;
+    const result = await generateRoute.POST(jsonRequest(token, baseBody(id, prompt)));
+    assert.equal(result.status, 400);
+    const body = await result.json();
+    assert.equal(body.code, 'MODERATION_BLOCKED');
+    assert.equal(body.moderation.stage, 'input');
+    assert.equal(body.moderation.source, source);
+    assert.match(body.error, /입력한 설명/);
+    assert.equal(await CreditOperation.countDocuments({ operationId: id }), 0);
+  }
+  assert.equal((await engine.getCreditAccount(String(user._id))).balances.available, 1000);
+});
+
+test('expanded moderation causes survive async recovery, reload and released reservations', async () => {
+  process.env.FLUCTION_GENERATION_ENGINE = 'flux3';
+  const { user, token } = await createUser('moderation-message-expanded');
+  for (const [index, code] of ['MODERATION_BLOCKED', 'MODERATION_UNAVAILABLE'].entries()) {
+    const id = operationPrefix + (index === 0 ? '000000000913' : '000000000914');
+    const jobId = index === 0 ? '91300000000000000000000000000001' : '91400000000000000000000000000001';
+    const error = JSON.stringify({ code, stage: 'expanded', source: index === 0 ? 'ai' : 'service', category: 'sexual' });
+    successfulJob(jobId);
+    const handler = fetchHandler;
+    fetchHandler = async (url, init) => new URL(url).pathname === '/jobs/' + jobId
+      ? Response.json({ job_id: jobId, state: 'failed', error })
+      : handler(url, init);
+    const submitted = await generateRoute.POST(new NextRequest('http://localhost/api/generate', {
+      method: 'POST', headers: { Cookie: 'session=' + token, 'Content-Type': 'application/json', Prefer: 'respond-async' },
+      body: JSON.stringify({ ...baseBody(id), steps: 16 }),
+    }));
+    assert.equal(submitted.status, 202);
+    for (let pass = 0; pass < 2; pass++) {
+      const response = await generateRoute.GET(new NextRequest('http://localhost/api/generate?requestId=' + id, {
+        headers: { Cookie: 'session=' + token },
+      }));
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.terminal, true);
+      assert.equal(body.code, code);
+      assert.equal(body.moderation.stage, 'expanded');
+      assert.match(body.error, index === 0 ? /구체화한 설명/ : /콘텐츠 차단 판정은 아닙니다/);
+      assert.match(body.error, /최종 차감된 크레딧은 없습니다/);
+    }
+    const row = await GenerationRequest.findOne({ operationId: id }).lean<{ failureCode: string }>();
+    assert.ok(row?.failureCode.startsWith(code + ':expanded:'));
+    assert.equal((await engine.getCreditAccount(String(user._id))).balances.available, 1000);
+    const replay = await generateRoute.POST(jsonRequest(token, { ...baseBody(id), steps: 16 }));
+    assert.equal(replay.status, 409);
+    assert.equal((await replay.json()).code, code);
+  }
+});
+
+test('synchronous expanded moderation failure returns a clear reason after release', async () => {
+  process.env.FLUCTION_GENERATION_ENGINE = 'flux3';
+  const { user, token } = await createUser('moderation-message-sync');
+  const id = operationPrefix + '000000000915';
+  const jobId = '91500000000000000000000000000001';
+  successfulJob(jobId);
+  const handler = fetchHandler;
+  fetchHandler = async (url, init) => new URL(url).pathname === '/jobs/' + jobId
+    ? Response.json({ job_id: jobId, state: 'failed', error: JSON.stringify({
+      code: 'MODERATION_BLOCKED', stage: 'expanded', source: 'term', category: 'sexual',
+    }) }) : handler(url, init);
+  const response = await generateRoute.POST(jsonRequest(token, { ...baseBody(id), steps: 16 }));
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.code, 'MODERATION_BLOCKED');
+  assert.match(body.error, /차단 단어 기준/);
+  assert.equal((await engine.getCreditAccount(String(user._id))).balances.available, 1000);
+});
+
+test('paused GPU rejects new generation before moderation or a credit reservation', async () => {
+  const { user, token } = await createUser('gpu-paused-preflight');
+  const id = operationPrefix + '000000000921';
+  pausedFixture = true;
+  const response = await generateRoute.POST(jsonRequest(token, baseBody(id)));
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.code, 'AI_PAUSED');
+  assert.equal(body.noSubmission, true);
+  assert.equal(body.terminal, true);
+  assert.match(body.error, /GPU 서버가 다른 작업/);
+  assert.equal(modelReviewCalls, 0);
+  assert.equal(await GenerationRequest.countDocuments({ operationId: id }), 0);
+  assert.equal(await CreditOperation.countDocuments({ operationId: id }), 0);
+  assert.equal((await engine.getCreditAccount(String(user._id))).balances.available, 1000);
+});
+
+test('pause between preflight and broker admission releases credits, not a recovery loop', async () => {
+  const { user, token } = await createUser('gpu-paused-race');
+  const id = operationPrefix + '000000000922';
+  fetchHandler = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path.startsWith('/jobs/by-request/')) return new Response(null, { status: 404 });
+    if (path === '/jobs' && init?.method === 'POST') {
+      return Response.json({ detail: { code: 'AI_PAUSED', message: 'operator pause' } }, { status: 503 });
+    }
+    throw new Error('unexpected fixture request: ' + path);
+  };
+  const response = await generateRoute.POST(jsonRequest(token, baseBody(id)));
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.code, 'AI_PAUSED');
+  assert.equal(body.terminal, true);
+  assert.equal(body.pending, undefined);
+  const row = await GenerationRequest.findOne({ operationId: id }).lean<{ state: string; failureCode: string }>();
+  assert.equal(row?.state, 'released');
+  assert.equal(row?.failureCode, 'AI_PAUSED');
+  assert.equal((await engine.getCreditAccount(String(user._id))).balances.available, 1000);
+});
+
+test('an old unaccepted request reports GPU allocation while paused, preserving its uncertain state', async () => {
+  const { user, token } = await createUser('gpu-paused-old-request');
+  const id = operationPrefix + '000000000923';
+  const hash = createHash('sha256').update('safe pending prompt').digest('hex');
+  const quote = credits.quoteGenerationCredits({ profile: 'turbo', steps: 8, quality: 'low', hasReferenceImage: false, prompt: 'safe pending prompt' });
+  await GenerationRequest.create({ operationId: id, userId: user._id, state: 'submitting', requestHash: hash,
+    promptHash: hash, prompt: 'safe pending prompt', profile: 'turbo', engine: 'flux2', steps: 8,
+    ratio: '1:1', quality: 'low', requestedSeed: 7, resolvedSeed: 7, hasReferenceImage: false });
+  await engine.reserveGenerationCredits({ userId: String(user._id), operationId: id, quote });
+  pausedFixture = true;
+  fetchHandler = async (url) => {
+    if (new URL(url).pathname.startsWith('/jobs/by-request/')) return new Response(null, { status: 404 });
+    throw new Error('unexpected fixture request: ' + url);
+  };
+  const response = await generateRoute.GET(new NextRequest('http://localhost/api/generate?requestId=' + id, { headers: { Cookie: 'session=' + token } }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.code, 'AI_PAUSED');
+  assert.equal(body.needsRequestReplay, undefined);
+  assert.equal(body.terminal, false);
+  assert.equal(body.jobId, null);
+  assert.doesNotMatch(body.error, /생성 중|작업은 계속|재전송/);
+  assert.equal((await CreditOperation.findOne({ operationId: id }).lean<{ state: string }>())?.state, 'reserved');
 });
 
 after(async () => {

@@ -2,13 +2,13 @@ import {
   DEFAULT_GENERATION_PROFILE_ID,
   GenerationProfile,
   GenerationProfileId,
-  GENERATION_PROFILES,
   getGenerationProfile,
   isGenerationProfileId,
   isStepCompatible,
   PublicGenerationProfile,
   toPublicGenerationProfile,
 } from '@/lib/generation-profile';
+import { getActiveGenerationEngine } from '@/lib/generation-engine-server';
 
 export interface GenerationEntitlement {
   role: string;
@@ -31,7 +31,7 @@ export function getActiveGenerationProfile(): GenerationProfile {
   if (!isGenerationProfileId(configured)) {
     throw new Error('Unsupported FLUX2_PROFILE value');
   }
-  return getGenerationProfile(configured);
+  return getGenerationProfile(configured, getActiveGenerationEngine());
 }
 
 export function canUseAdvancedGenerationProfiles(entitlement: GenerationEntitlement): boolean {
@@ -44,7 +44,7 @@ export function getAvailableGenerationProfiles(
   const ids: GenerationProfileId[] = canUseAdvancedGenerationProfiles(entitlement)
     ? ['turbo', 'base-dev']
     : ['turbo'];
-  return ids.map((id) => toPublicGenerationProfile(GENERATION_PROFILES[id]));
+  return ids.map((id) => toPublicGenerationProfile(getGenerationProfile(id, getActiveGenerationEngine())));
 }
 
 export function resolveGenerationProfile(
@@ -72,7 +72,7 @@ export function resolveGenerationProfile(
     );
   }
 
-  const profile = getGenerationProfile(profileId);
+  const profile = getGenerationProfile(profileId, getActiveGenerationEngine());
   const steps = requestedSteps === undefined || requestedSteps === null || requestedSteps === ''
     ? profile.defaultSteps
     : typeof requestedSteps === 'string' && /^\d+$/.test(requestedSteps)

@@ -12,7 +12,7 @@ import GeneratedImageAccess from '@/models/GeneratedImageAccess';
 import { applyWatermark, buildPayload } from '@/lib/watermark';
 import { readOriginal, readBoundedImage } from '@/lib/original-store';
 
-const LB_URL = process.env.LB_URL || 'http://172.141.0.208:8000';
+const LB_URL = process.env.LB_URL || 'http://127.0.0.1:8000';
 const LB_SHARED_TOKEN = process.env.LB_SHARED_TOKEN || '';
 const NODE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 const JOB_ID_PATTERN = /^[a-f0-9]{32}$/;

@@ -14,6 +14,7 @@ const GenerationRequestSchema = new Schema({
   promptHash: { type: String, required: true, maxlength: 64 },
   prompt: { type: String, default: null, validate: { validator: (value: string | null) => value === null || Array.from(value).length <= 2000, message: 'prompt exceeds 2000 Unicode code points' } },
   profile: { type: String, required: true, enum: ['turbo', 'base-dev'] },
+  engine: { type: String, enum: ['flux2', 'flux3'], default: 'flux2' },
   steps: { type: Number, required: true, min: 8, max: 40 },
   ratio: { type: String, required: true, enum: ['1:1', '16:9', '9:16', '4:3', '3:4'] },
   quality: { type: String, required: true, enum: ['low', 'medium', 'high'] },

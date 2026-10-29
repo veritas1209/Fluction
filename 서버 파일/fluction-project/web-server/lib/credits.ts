@@ -203,7 +203,9 @@ export function quoteGenerationCredits(input: QuoteGenerationCreditsInput): Cred
 
   const lines: CreditPriceLine[] = [];
   if (input.profile === 'turbo') {
-    if (input.steps !== 8) throw new RangeError('Turbo profile requires exactly 8 steps');
+    // The engine resolver enforces 8 for FLUX2 and 16 for FLUX3. Historic
+    // operations from either engine remain valid across an operator rollback.
+    if (input.steps !== 8 && input.steps !== 16) throw new RangeError('FAST requires its engine-specific fixed step count');
     lines.push({ code: 'PROFILE_TURBO', credits: 100 });
   } else if (input.profile === 'base-dev') {
     if (input.steps < 10 || input.steps > 40) {

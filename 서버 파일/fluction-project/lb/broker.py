@@ -204,16 +204,22 @@ class MiniBroker:
                 raise
         return self.get(job_id)  # type: ignore[return-value]
 
-    def claim(self, node_id: str) -> Job | None:
+    def claim(self, node_id: str, engine: str | None = None) -> Job | None:
         """Atomically claim the highest-priority oldest queued job."""
         now = time.time()
         with self._lock, self._connect() as connection:
             try:
                 connection.execute("BEGIN IMMEDIATE")
+                engine_filter = ''
+                if engine == 'flux3':
+                    engine_filter = " AND json_extract(prompt_json, '$.__fluction_flux3__.version') = 1"
+                elif engine == 'flux2':
+                    engine_filter = " AND COALESCE(json_extract(prompt_json, '$.__fluction_flux3__.version'), 0) != 1"
                 row = connection.execute(
                     """
                     SELECT * FROM jobs
                     WHERE state = 'queued'
+                    """ + engine_filter + """
                     ORDER BY priority DESC, created_at ASC
                     LIMIT 1
                     """

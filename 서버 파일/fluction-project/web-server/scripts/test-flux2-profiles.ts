@@ -66,7 +66,7 @@ test('server rejects stale or unauthorized profile selections', () => {
 test('public profile metadata omits model implementation details', () => {
   const profile = toPublicGenerationProfile(GENERATION_PROFILES.turbo);
   assert.deepEqual(Object.keys(profile).sort(), [
-    'defaultSteps', 'fixedSteps', 'id', 'label', 'maxSteps', 'minSteps',
+    'defaultSteps', 'engine', 'fixedSteps', 'id', 'label', 'maxSteps', 'minSteps',
   ]);
   assert.equal(profile.defaultSteps, 8);
   assert.equal(profile.fixedSteps, true);

@@ -1,6 +1,8 @@
 export type GenerationProfileId = 'turbo' | 'base-dev';
+export type GenerationEngine = 'flux2' | 'flux3';
 
 export interface PublicGenerationProfile {
+  engine?: GenerationEngine;
   id: GenerationProfileId;
   label: string;
   defaultSteps: number;
@@ -10,6 +12,7 @@ export interface PublicGenerationProfile {
 }
 
 export interface GenerationProfile extends PublicGenerationProfile {
+  engine: GenerationEngine;
   guidance: number;
   lora: {
     filename: string;
@@ -21,6 +24,7 @@ export const DEFAULT_GENERATION_PROFILE_ID: GenerationProfileId = 'turbo';
 
 export const GENERATION_PROFILES: Record<GenerationProfileId, GenerationProfile> = {
   turbo: {
+    engine: 'flux2',
     id: 'turbo',
     label: 'FLUX.2-dev Turbo',
     defaultSteps: 8,
@@ -34,6 +38,7 @@ export const GENERATION_PROFILES: Record<GenerationProfileId, GenerationProfile>
     },
   },
   'base-dev': {
+    engine: 'flux2',
     id: 'base-dev',
     label: 'FLUX.2-dev',
     defaultSteps: 28,
@@ -44,6 +49,23 @@ export const GENERATION_PROFILES: Record<GenerationProfileId, GenerationProfile>
     lora: null,
   },
 };
+
+export const FLUX3_GENERATION_PROFILES: Record<GenerationProfileId, GenerationProfile> = {
+  turbo: {
+    ...GENERATION_PROFILES.turbo,
+    engine: 'flux3', label: 'FLUX.3 Klein',
+    defaultSteps: 16, minSteps: 16, maxSteps: 16,
+    guidance: 1.0, lora: null,
+  },
+  'base-dev': {
+    ...GENERATION_PROFILES['base-dev'],
+    engine: 'flux3', label: 'FLUX.3 Klein Base', guidance: 3.5,
+  },
+};
+
+export function getGenerationProfiles(engine: GenerationEngine = 'flux2') {
+  return engine === 'flux3' ? FLUX3_GENERATION_PROFILES : GENERATION_PROFILES;
+}
 
 export function isGenerationProfileId(value: unknown): value is GenerationProfileId {
   return value === 'turbo' || value === 'base-dev';
@@ -62,13 +84,13 @@ export function isPublicGenerationProfile(value: unknown): value is PublicGenera
   );
 }
 
-export function getGenerationProfile(id: GenerationProfileId): GenerationProfile {
-  return GENERATION_PROFILES[id];
+export function getGenerationProfile(id: GenerationProfileId, engine: GenerationEngine = 'flux2'): GenerationProfile {
+  return getGenerationProfiles(engine)[id];
 }
 
 export function toPublicGenerationProfile(profile: GenerationProfile): PublicGenerationProfile {
-  const { id, label, defaultSteps, minSteps, maxSteps, fixedSteps } = profile;
-  return { id, label, defaultSteps, minSteps, maxSteps, fixedSteps };
+  const { engine, id, label, defaultSteps, minSteps, maxSteps, fixedSteps } = profile;
+  return { engine, id, label, defaultSteps, minSteps, maxSteps, fixedSteps };
 }
 
 export function isStepCompatible(profile: PublicGenerationProfile, steps: number): boolean {

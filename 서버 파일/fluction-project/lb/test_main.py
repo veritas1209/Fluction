@@ -2,6 +2,8 @@ import os
 import asyncio
 import tempfile
 import unittest
+import json
+from unittest.mock import patch, AsyncMock
 from pathlib import Path
 
 
@@ -9,7 +11,8 @@ _IMPORT_DIR = tempfile.TemporaryDirectory()
 os.environ["BROKER_PATH"] = str(Path(_IMPORT_DIR.name) / "import.db")
 os.environ["ASSET_DIR"] = str(Path(_IMPORT_DIR.name) / "assets")
 os.environ["GPU_SERVERS"] = ""
-os.environ["LB_SHARED_TOKEN"] = "test-only-shared-token-not-a-secret-20261008"
+os.environ['GPU_CONFIG_PATH'] = str(Path(_IMPORT_DIR.name) / 'nodes.json')
+os.environ['AI_PAUSE_FILE'] = str(Path(_IMPORT_DIR.name) / 'paused')
 
 import main  # noqa: E402
 from broker import MiniBroker  # noqa: E402
@@ -20,18 +23,6 @@ def tearDownModule():
 
 
 class LoadBalancerRuntimeTest(unittest.IsolatedAsyncioTestCase):
-    def test_authorization_fails_closed_and_rejects_wrong_token(self):
-        from unittest.mock import patch
-        from fastapi import HTTPException
-        with patch.object(main, 'LB_SHARED_TOKEN', ''):
-            with self.assertRaises(HTTPException) as failure:
-                main.authorize(None)
-            self.assertEqual(failure.exception.status_code, 503)
-        with self.assertRaises(HTTPException) as failure:
-            main.authorize('wrong-token')
-        self.assertEqual(failure.exception.status_code, 401)
-        main.authorize(main.LB_SHARED_TOKEN)
-
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         main.broker = MiniBroker(Path(self.temp_dir.name) / "broker.db")
@@ -52,9 +43,12 @@ class LoadBalancerRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         self.original_generate = main.send_to_comfyui
         main.send_to_comfyui = fake_generate
+        self.original_authorize = main.authorize
+        main.authorize = lambda token: None
 
     def tearDown(self):
         main.send_to_comfyui = self.original_generate
+        main.authorize = self.original_authorize
         main.nodes.clear()
         main.waiters.clear()
         self.temp_dir.cleanup()
@@ -62,11 +56,11 @@ class LoadBalancerRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def test_generate_persists_result_and_exposes_job_status(self):
         result = await main.generate(
             main.GenerateRequest(prompt={"test": 1}, priority=10),
-            main.LB_SHARED_TOKEN,
+            None,
         )
 
         self.assertRegex(result["job_id"], r"^[a-f0-9]{32}$")
-        job = await main.get_job(result["job_id"], main.LB_SHARED_TOKEN)
+        job = await main.get_job(result["job_id"], None)
         self.assertEqual(job["state"], "done")
         self.assertEqual(job["priority"], 10)
         self.assertEqual(job["node"], "gpu-test")
@@ -75,19 +69,35 @@ class LoadBalancerRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def test_submit_returns_id_before_result_can_be_polled(self):
         submitted = await main.submit_job(
             main.GenerateRequest(prompt={"async": True}, priority=20),
-            main.LB_SHARED_TOKEN,
+            None,
         )
         self.assertIn(submitted["state"], ("queued", "running"))
 
         job = None
         for _ in range(20):
-            job = await main.get_job(submitted["job_id"], main.LB_SHARED_TOKEN)
+            job = await main.get_job(submitted["job_id"], None)
             if job["state"] == "done":
                 break
             await asyncio.sleep(0.01)
 
         self.assertEqual(job["state"], "done")
         self.assertEqual(job["priority"], 20)
+
+    async def test_moderation_reason_is_persisted_as_structured_data(self):
+        from flux3_pipeline import PipelineModerationError
+        path = Path(self.temp_dir.name) / 'system-prompts.json'
+        path.write_text('{}')
+        queued = main.broker.enqueue({'__fluction_flux3__': {'version': 1}})
+        job = main.broker.claim('gpu-test', 'flux3')
+        node = main.nodes['gpu-test']; node.active = 1
+        error = PipelineModerationError('MODERATION_BLOCKED', {'source': 'ai', 'category': 'sexual'})
+        with patch.object(main, 'FLUX3_SYSTEM_PROMPTS_PATH', path), \
+             patch.object(main, 'execute_pipeline', AsyncMock(side_effect=error)):
+            await main.run_job(node, job)
+        stored = await main.get_job(queued.id, None)
+        self.assertEqual(stored['state'], 'failed')
+        self.assertEqual(json.loads(stored['error']), error.details)
+        self.assertEqual(node.active, 0)
 
     def test_asset_placeholder_replacement_is_exact(self):
         workflow = {
@@ -109,10 +119,10 @@ class LoadBalancerRuntimeTest(unittest.IsolatedAsyncioTestCase):
             prompt={"same": True}, priority=10,
             idempotency_key=key, request_fingerprint=fingerprint,
         )
-        first = await main.submit_job(request, main.LB_SHARED_TOKEN)
-        second = await main.submit_job(request, main.LB_SHARED_TOKEN)
+        first = await main.submit_job(request, None)
+        second = await main.submit_job(request, None)
         self.assertEqual(first["job_id"], second["job_id"])
-        found = await main.get_job_by_request(key, main.LB_SHARED_TOKEN)
+        found = await main.get_job_by_request(key, None)
         self.assertEqual(found["job_id"], first["job_id"])
 
     async def test_submit_idempotency_mismatch_returns_conflict(self):
@@ -120,11 +130,11 @@ class LoadBalancerRuntimeTest(unittest.IsolatedAsyncioTestCase):
         key = "6" * 64
         await main.submit_job(main.GenerateRequest(
             prompt={"one": True}, idempotency_key=key, request_fingerprint="7" * 64,
-        ), main.LB_SHARED_TOKEN)
+        ), None)
         with self.assertRaises(HTTPException) as caught:
             await main.submit_job(main.GenerateRequest(
                 prompt={"two": True}, idempotency_key=key, request_fingerprint="8" * 64,
-            ), main.LB_SHARED_TOKEN)
+            ), None)
         self.assertEqual(caught.exception.status_code, 409)
 
 

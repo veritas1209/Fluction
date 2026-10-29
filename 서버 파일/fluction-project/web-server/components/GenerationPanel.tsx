@@ -28,6 +28,7 @@ interface Props {
   onChange: (params: GenParams) => void;
   mobileOpen: boolean;
   onMobileClose: () => void;
+  aiPaused?: boolean;
 }
 
 const RATIOS: Ratio[] = ['1:1', '16:9', '9:16', '4:3', '3:4'];
@@ -37,7 +38,7 @@ const QUALITIES: { value: Quality; label: string }[] = [
   { value: 'high',   label: '높음' },
 ];
 
-export default function GenerationPanel({ params, profiles, account, onChange, mobileOpen, onMobileClose }: Props) {
+export default function GenerationPanel({ params, profiles, account, onChange, mobileOpen, onMobileClose, aiPaused = false }: Props) {
   const profile = profiles.find((item) => item.id === params.profile) ?? null;
   const [portalReady, setPortalReady] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
@@ -132,9 +133,9 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
   // 패널 본문 렌더링
   const panel = (
     <div className="panel-inner">
-      <div className="panel-status" aria-hidden="true">
+      <div className={aiPaused ? 'panel-status is-paused' : 'panel-status'} role="status">
         <span>생성 설정</span>
-        <span>준비 완료</span>
+        <span>{aiPaused ? '다른 작업 처리 중' : '준비 완료'}</span>
       </div>
       <Section title="생성 방식">
         <div className="model-options" role="radiogroup" aria-label="생성 모델">
@@ -253,7 +254,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           </>
         )}
         <p className="hint">
-          {profile?.fixedSteps ? '빠른 생성은 8회로 고정돼요.' : '기본 28회 · 초과 시 1회당 10 크레딧'}
+          {profile?.fixedSteps ? `빠른 생성은 ${profile.defaultSteps}회로 고정돼요.` : '기본 28회 · 초과 시 1회당 10 크레딧'}
         </p>
       </Section>
 
@@ -381,6 +382,14 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           margin-right: 0.4rem;
           background: var(--accent-green);
           box-shadow: 0 0 9px var(--accent-green);
+        }
+        :global(.panel-status.is-paused) {
+          color: #e6c477;
+          border-bottom-color: rgba(230, 196, 119, 0.45);
+        }
+        :global(.panel-status.is-paused span:last-child)::before {
+          background: #e6c477;
+          box-shadow: none;
         }
 
         /* ────────────────────────────────

@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
 import { getCreditAccount } from '@/lib/credits-engine';
-import { GENERATION_PROFILES, toPublicGenerationProfile } from '@/lib/generation-profile';
+import { getGenerationProfiles, toPublicGenerationProfile } from '@/lib/generation-profile';
 import { getAvailableGenerationProfiles } from '@/lib/generation-profile-server';
+import { getActiveGenerationEngine } from '@/lib/generation-engine-server';
+import { isGenerationPaused } from '@/lib/generation-availability-server';
+import { GPU_PAUSED_MESSAGE } from '@/lib/generation-availability';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,14 +28,20 @@ export async function GET(req: NextRequest) {
     role: account?.isAdmin ? 'admin' : 'user',
     proActive: account?.membership.active === true,
   };
-  const profile = toPublicGenerationProfile(GENERATION_PROFILES.turbo);
+  const engine = getActiveGenerationEngine();
+  const profiles = getGenerationProfiles(engine);
+  const profile = toPublicGenerationProfile(profiles.turbo);
   const availableProfiles = getAvailableGenerationProfiles(entitlement);
+  const paused = await isGenerationPaused();
   return NextResponse.json({
     profile,
+    engine,
     availableProfiles,
-    profiles: Object.values(GENERATION_PROFILES).map(toPublicGenerationProfile),
-    generationProfiles: Object.values(GENERATION_PROFILES).map(toPublicGenerationProfile),
+    profiles: Object.values(profiles).map(toPublicGenerationProfile),
+    generationProfiles: Object.values(profiles).map(toPublicGenerationProfile),
     account,
+    ai_paused: paused,
+    availabilityMessage: paused ? GPU_PAUSED_MESSAGE : null,
   }, {
     headers: { 'Cache-Control': 'no-store' },
   });

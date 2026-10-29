@@ -20,6 +20,7 @@ import {
 } from '@/lib/generation-profile';
 import type { CreditAccountView, CreditQuote } from '@/lib/credits';
 import { GenerationRequestScope, readApiResponse, retryAfterMilliseconds } from '@/lib/generation-client';
+import { GPU_PAUSED_MESSAGE } from '@/lib/generation-availability';
 
 const QUALITY_WIDTH_SCALE: Record<Quality, number> = {
   low:    0.65,
@@ -91,13 +92,14 @@ function GenerateInner() {
   const [recoveryRequestId, setRecoveryRequestId] = useState<string | null>(null);
   const [refundNotice, setRefundNotice] = useState('');
   const [queueWait, setQueueWait] = useState<number | null>(null);
+  const [aiPaused, setAiPaused] = useState(false);
   const recoveryBusy = useRef(false);
   const recoveredIds = useRef(new Set<string>());
   const requestScope = useRef(new GenerationRequestScope());
   const executionBusy = useRef(false);
   const retryNotBefore = useRef(0);
-  const runtimeRef = useRef({ generating, recoveryRequestId, authUserId });
-  runtimeRef.current = { generating, recoveryRequestId, authUserId };
+  const runtimeRef = useRef({ generating, recoveryRequestId, authUserId, aiPaused });
+  runtimeRef.current = { generating, recoveryRequestId, authUserId, aiPaused };
 
   const [params, setParams] = useState<GenParams>({
     ratio: DEFAULT_RATIO,
@@ -141,6 +143,7 @@ function GenerateInner() {
         throw new Error('invalid generation profile response');
       }
       if (profileRequestRef.current !== requestId) return;
+      if (typeof data.ai_paused === 'boolean') setAiPaused(data.ai_paused);
       setAuthUserId(typeof accountData?.userId === 'string' ? accountData.userId : null);
       setAuthResolved(true);
       const listed = Array.isArray(data.profiles)
@@ -466,10 +469,10 @@ function GenerateInner() {
     const token = requestScope.current.select(requestId, owner);
     const isCurrent = () => requestScope.current.isCurrent(token) && runtimeRef.current.authUserId === owner;
     recoveryBusy.current = true;
-    setGenerating(true);
+    if (!runtimeRef.current.aiPaused) setGenerating(true);
     setRecoveryRequestId(requestId);
     setError('');
-    setRefundNotice('서버에서 생성 상태를 확인하고 있습니다. 다른 앱을 사용해도 작업은 계속됩니다.');
+    setRefundNotice(runtimeRef.current.aiPaused ? '' : '서버에서 생성 상태를 확인하고 있습니다. 다른 앱을 사용해도 작업은 계속됩니다.');
     const attempts = poll ? 8 : 1;
     try {
       for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -501,6 +504,18 @@ function GenerateInner() {
           setAccount(data.account);
           setQuoteRefreshNonce((value) => value + 1);
           window.dispatchEvent(new Event('user:refresh'));
+        }
+        if (data.code === 'AI_PAUSED') {
+          setAiPaused(true);
+          setError('');
+          setRefundNotice('');
+          if (data.terminal === true) {
+            recoveredIds.current.add(requestId);
+            clearPendingGeneration();
+            setRetryIntent(null);
+            setRecoveryRequestId(null);
+          }
+          return;
         }
         if (response.ok && Array.isArray(data.images) && data.images.length > 0) {
           const { blobUrls, blobs } = await toBlobUrls(data.images);
@@ -544,7 +559,8 @@ function GenerateInner() {
           recoveredIds.current.add(requestId);
           setError(response.status === 410 || data.code === 'RESULT_EXPIRED'
             ? '기존 작업 결과의 보관 기간이 끝났습니다. 크레딧 상태를 확인한 뒤 새 작업을 시작해주세요.'
-            : '기술적 실패가 확인되어 예약 크레딧이 해제 또는 환불되었습니다. 새 작업을 시작할 수 있습니다.');
+            : data.error || '이미지 생성이 완료되지 않아 크레딧 차감이 취소됐습니다. 새 작업을 시작할 수 있습니다.');
+          setRefundNotice('');
           clearPendingGeneration();
           setRetryIntent(null);
           setRecoveryRequestId(null);
@@ -575,7 +591,7 @@ function GenerateInner() {
   };
 
   const executeGeneration = async (intent: GenerationIntent) => {
-    if (generating || executionBusy.current) return;
+    if (generating || executionBusy.current || runtimeRef.current.aiPaused) return;
     executionBusy.current = true;
     const owner = authUserId;
     const token = requestScope.current.select(intent.requestId, owner);
@@ -630,6 +646,14 @@ function GenerateInner() {
       setQuoteRefreshNonce((value) => value + 1);
       if (isCreditAccountView(data.account)) setAccount(data.account);
       if (typeof data.job_id === 'string') persistPendingGeneration(intent, authUserId);
+      if (data.code === 'AI_PAUSED') {
+        setAiPaused(true);
+        keepForRetry = data.terminal !== true && data.noSubmission !== true;
+        if (keepForRetry) { setRecoveryRequestId(intent.requestId); setRetryIntent(intent); }
+        setError('');
+        setRefundNotice('');
+        return;
+      }
 
       if (res.status === 202 && data.pending && data.requestId === intent.requestId) {
         keepForRetry = true;
@@ -640,8 +664,20 @@ function GenerateInner() {
         return;
       }
 
-      if (res.status === 400 && data.code === 'MODERATION_BLOCKED') {
-        setError(data.error);
+      if (data.code === 'MODERATION_BLOCKED') {
+        setError(data.error || '안전성 검사에서 허용되지 않는 내용으로 판단되어 생성이 차단됐습니다. 설명을 수정해 주세요.');
+        setRefundNotice('');
+        setRecoveryRequestId(null);
+        return;
+      }
+      if (data.code === 'MODERATION_UNAVAILABLE') {
+        keepForRetry = data.terminal !== true && data.noSubmission !== true;
+        if (keepForRetry) {
+          setRecoveryRequestId(intent.requestId);
+          setRetryIntent(intent);
+        }
+        setError(data.error || '안전성 검사 서비스를 이용할 수 없습니다. 콘텐츠 차단 판정은 아니니 잠시 후 다시 시도해 주세요.');
+        setRefundNotice('');
         return;
       }
       if (res.status === 400 && data.code === 'GENERATION_PROFILE_MISMATCH') {
@@ -747,7 +783,7 @@ function GenerateInner() {
 
   const handleGenerate = () => {
     const prompt = promptText.trim();
-    if (!prompt || generating || recoveryRequestId || recoveryBusy.current || Array.from(prompt).length > MAX_PROMPT_CODE_POINTS) return;
+    if (!prompt || generating || aiPaused || recoveryRequestId || recoveryBusy.current || Array.from(prompt).length > MAX_PROMPT_CODE_POINTS) return;
     if (!quoteState || quoteState.signature !== quoteSignature || quoteLoading) {
       setError('최신 서버 견적을 확인한 뒤 생성할 수 있습니다.');
       return;
@@ -785,11 +821,22 @@ function GenerateInner() {
       checking = true;
       try {
         const status = await fetch('/api/generate', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-        if (status.ok) { const data = await readApiResponse(status); if (alive) setQueueWait(typeof data.estimated_wait_seconds === 'number' ? data.estimated_wait_seconds : null); }
+        let paused = runtimeRef.current.aiPaused;
+        if (status.ok) {
+          const data = await readApiResponse(status);
+          if (alive) {
+            setQueueWait(typeof data.estimated_wait_seconds === 'number' ? data.estimated_wait_seconds : null);
+            if (typeof data.ai_paused === 'boolean') {
+              paused = data.ai_paused;
+              if (paused && !runtimeRef.current.aiPaused) { setError(''); setRefundNotice(''); }
+              setAiPaused(paused);
+            }
+          }
+        }
         if (!alive || runtimeRef.current.generating || recoveryBusy.current) return;
         // sessionStorage belongs to this tab. Never auto-adopt the user's latest job.
         const id = runtimeRef.current.recoveryRequestId;
-        if (alive && id && !recoveredIds.current.has(id) && !runtimeRef.current.generating) void resumeRef.current(id, true);
+        if (alive && id && !recoveredIds.current.has(id) && !runtimeRef.current.generating) void resumeRef.current(id, !paused);
       } catch { /* A network interruption is not a failed generation. Retry the same job. */ }
       finally { checking = false; }
     };
@@ -800,8 +847,8 @@ function GenerateInner() {
     return () => { alive = false; window.clearInterval(interval); document.removeEventListener('visibilitychange', resume); window.removeEventListener('online', resume); };
   }, [authResolved, authUserId]);
 
-  const workPending = generating || !!recoveryRequestId;
-  const boxState = workPending ? 'generating' : images.length > 0 ? 'result' : 'empty';
+  const workPending = !aiPaused && (generating || !!recoveryRequestId);
+  const boxState = workPending ? 'generating' : images.length > 0 ? 'result' : aiPaused ? 'paused' : 'empty';
   const widthScale = QUALITY_WIDTH_SCALE[displayQuality];
   const promptCodePoints = Array.from(promptText.trim()).length;
   const quoteReady = Boolean(quoteState && quoteState.signature === quoteSignature && !quoteLoading);
@@ -821,6 +868,7 @@ function GenerateInner() {
         params={params}
         profiles={generationProfiles}
         account={account}
+        aiPaused={aiPaused}
         onChange={setParams}
         mobileOpen={panelOpen}
         onMobileClose={() => setPanelOpen(false)}
@@ -841,7 +889,7 @@ function GenerateInner() {
         }}
         className="generate-main"
       >
-        {queueWait !== null && queueWait > 60 && <div role="status" className="queue-wait-notice">
+        {!aiPaused && queueWait !== null && queueWait > 60 && <div role="status" className="queue-wait-notice">
           현재 이용자가 많아 생성 시작까지 약 {Math.ceil(queueWait / 60)}분 대기가 예상됩니다. 이미지 생성 시간은 별도이며 실제 대기 시간은 달라질 수 있어요.
         </div>}
         <button
@@ -886,6 +934,16 @@ function GenerateInner() {
               <GeneratingIndicator />
             ) : images.length > 0 ? (
               <ImageDisplay images={images} />
+            ) : aiPaused ? (
+              <div className="gpu-paused-state" role="status">
+                <svg width="42" height="42" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                  <rect x="8" y="8" width="24" height="24" rx="2" />
+                  <path d="M17 14v12m6-12v12M14 3v5m12-5v5M14 32v5m12-5v5M3 14h5m-5 12h5m24-12h5m-5 12h5" />
+                </svg>
+                <h2>이미지 생성 일시 중지</h2>
+                <p>현재 GPU 서버가 다른 작업에 할당되어 있습니다.</p>
+                <small>다른 작업이 끝나면 다시 이용해 주세요.</small>
+              </div>
             ) : (
               <EmptyState />
             )}
@@ -921,7 +979,8 @@ function GenerateInner() {
             </div>
           ) : null}
 
-          {(error || refundNotice) && (
+          {aiPaused && images.length > 0 && <p className="gpu-paused-notice" role="status">{GPU_PAUSED_MESSAGE}</p>}
+          {(error || refundNotice) && !(aiPaused && recoveryRequestId) && (
             <div
               className="tech-error-panel"
               role={error ? 'alert' : 'status'}
@@ -938,12 +997,12 @@ function GenerateInner() {
             >
               <div>{error || refundNotice}</div>
               {error && refundNotice && <div className="refund-notice">{refundNotice}</div>}
-              {recoveryRequestId && !generating && (
+              {recoveryRequestId && !generating && !aiPaused && (
                 <button type="button" className="profile-retry" onClick={() => void recoverGeneration(recoveryRequestId, true)}>
                   같은 작업에 다시 연결
                 </button>
               )}
-              {retryIntent && !generating && (
+              {retryIntent && !generating && !aiPaused && (
                 <button type="button" className="profile-retry" onClick={() => void executeGeneration(retryIntent)}>
                   같은 요청 다시 전송
                 </button>
@@ -1078,11 +1137,12 @@ function GenerateInner() {
                 />
                 <button
                   onClick={handleGenerate}
-                  disabled={workPending || !quoteReady || insufficientCredits || !promptText.trim() || promptCodePoints > MAX_PROMPT_CODE_POINTS}
+                  disabled={aiPaused || workPending || !quoteReady || insufficientCredits || !promptText.trim() || promptCodePoints > MAX_PROMPT_CODE_POINTS}
                   className="btn-primary send-btn"
-                  aria-label={referenceFile ? '이미지 편집' : '이미지 생성'}
+                  aria-label={aiPaused ? 'GPU 다른 작업으로 이미지 생성 일시 중지' : referenceFile ? '이미지 편집' : '이미지 생성'}
+                  title={aiPaused ? GPU_PAUSED_MESSAGE : undefined}
                 >
-                  {generating ? (
+                  {generating && !aiPaused ? (
                     <Spinner />
                   ) : (
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -1138,6 +1198,17 @@ function GenerateInner() {
           border: 1px solid #876732; border-left: 3px solid #e5b962;
           background: #19170f; color: #f1d799; font-size: .8rem; line-height: 1.65;
         }
+        .gpu-paused-state {
+          padding: 1.5rem;
+          text-align: center;
+          max-width: 34rem;
+          color: #e6c477;
+        }
+        .gpu-paused-state svg { margin: 0 auto 1rem; opacity: 0.85; }
+        .gpu-paused-state h2 { font-size: clamp(1rem, 2vw, 1.3rem); margin: 0 0 0.8rem; }
+        .gpu-paused-state p { color: var(--text-primary); font-size: 0.9rem; line-height: 1.65; margin: 0; word-break: keep-all; }
+        .gpu-paused-state small { display: block; color: var(--text-muted); line-height: 1.6; margin-top: 0.5rem; }
+        .gpu-paused-notice { color: #e6c477; font-size: 0.85rem; line-height: 1.65; margin-top: 1rem; word-break: keep-all; }
         @media (min-width: 1024px) {
           .generate-main {
             padding-left: 336px !important;

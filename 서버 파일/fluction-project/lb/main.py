@@ -17,11 +17,13 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
 from broker import IdempotencyConflictError, Job, MiniBroker, QueueFullError
+from flux3_pipeline import engine_for, execute_pipeline, validate_payload, PipelineModerationError
 
+AI_PAUSE_FILE = Path(os.getenv('AI_PAUSE_FILE', "/etc/fluction/ai-paused"))
 GPU_CONFIG_PATH = Path(os.getenv("GPU_CONFIG_PATH", "/etc/fluction/gpu-nodes.json"))
 GPU_SERVERS_ENV = os.getenv(
     "GPU_SERVERS",
-    "gpu-a-0=http://172.141.0.201:8188,gpu-a-1=http://172.141.0.201:8189",
+    "gpu-a-0=http://127.0.0.1:8188,gpu-a-1=http://127.0.0.1:8189",
 )
 LB_SHARED_TOKEN = os.getenv("LB_SHARED_TOKEN", "")
 QUEUE_MAX_SIZE = int(os.getenv("QUEUE_MAX_SIZE", "100"))
@@ -34,6 +36,7 @@ PROMPT_MAX_BYTES = max(1024, int(os.getenv("PROMPT_MAX_BYTES", "2097152")))
 ASSET_DIR = Path(os.getenv("ASSET_DIR", "/var/lib/fluction-lb/uploads"))
 ASSET_MAX_BYTES = max(1024, int(os.getenv("ASSET_MAX_BYTES", "16777216")))
 ASSET_RETENTION_SECONDS = max(600, int(os.getenv("ASSET_RETENTION_SECONDS", "3600")))
+FLUX3_SYSTEM_PROMPTS_PATH = Path(__file__).with_name('flux3-system-prompts.json')
 NODE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 JOB_ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 ASSET_ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
@@ -229,10 +232,10 @@ async def health_loop() -> None:
         await asyncio.sleep(HEALTH_INTERVAL_SECONDS)
 
 
-def pick_node() -> GPUNode | None:
+def pick_node(exclude: set[str] | None = None) -> GPUNode | None:
     available = [
         node for node in nodes.values()
-        if node.enabled and node.healthy and node.active < node.max_concurrency
+        if node.enabled and node.healthy and node.active < node.max_concurrency and node.id not in (exclude or set())
     ]
     if not available:
         return None
@@ -376,7 +379,12 @@ async def run_job(node: GPUNode, job: Job) -> None:
     started = time.monotonic()
     try:
         prompt = await prepare_workflow_for_node(node, job)
-        result = await send_to_comfyui(node, prompt)
+        if engine_for(prompt) == 'flux3':
+            system_prompts = json.loads(FLUX3_SYSTEM_PROMPTS_PATH.read_text())
+            result = await asyncio.wait_for(execute_pipeline(node, prompt, job.id, system_prompts,
+                send_to_comfyui, GENERATION_TIMEOUT_SECONDS), timeout=GENERATION_TIMEOUT_SECONDS)
+        else:
+            result = await send_to_comfyui(node, prompt)
         result["job_id"] = job.id
         result["execution_seconds"] = round(time.monotonic() - started, 3)
         await asyncio.to_thread(broker.complete, job.id, result)
@@ -385,7 +393,7 @@ async def run_job(node: GPUNode, job: Job) -> None:
         if future and not future.done():
             future.set_result(result)
     except Exception as error:
-        error_message = f"{type(error).__name__}: {str(error)[:400]}"
+        error_message = str(error) if isinstance(error, PipelineModerationError) else f"{type(error).__name__}: {str(error)[:400]}"
         await asyncio.to_thread(broker.fail, job.id, error_message)
         metrics["failed_total"] += 1
         future = waiters.get(job.id)
@@ -402,16 +410,18 @@ async def run_job(node: GPUNode, job: Job) -> None:
 async def dispatch_queue() -> None:
     # 여러 요청과 health loop가 동시에 호출해도 GPU 슬롯을 중복 예약하지 않는다.
     async with dispatch_lock:
+        empty_nodes: set[str] = set()
         while True:
             async with scheduler_lock:
-                node = pick_node()
+                node = pick_node(empty_nodes)
                 if node is None:
                     return
                 node.active += 1
                 node.last_assigned_at = time.time()
 
             try:
-                job = await asyncio.to_thread(broker.claim, node.id)
+                engine = 'flux3' if node.labels.get('model') == 'flux3' else 'flux2'
+                job = await asyncio.to_thread(broker.claim, node.id, engine)
             except Exception:
                 async with scheduler_lock:
                     node.active = max(0, node.active - 1)
@@ -420,7 +430,8 @@ async def dispatch_queue() -> None:
             if job is None:
                 async with scheduler_lock:
                     node.active = max(0, node.active - 1)
-                return
+                empty_nodes.add(node.id)
+                continue
             asyncio.create_task(run_job(node, job))
 
 
@@ -460,7 +471,7 @@ app = FastAPI(title="Fluction GPU Scheduler", lifespan=lifespan)
 @app.get("/healthz")
 async def healthz():
     healthy = sum(1 for node in nodes.values() if node.enabled and node.healthy)
-    return {"ok": True, "healthy_nodes": healthy, "configured_nodes": len(nodes)}
+    return {"ok": True, "healthy_nodes": healthy, "configured_nodes": len(nodes), "ai_paused": AI_PAUSE_FILE.exists()}
 
 
 @app.get("/status")
@@ -470,6 +481,7 @@ async def status(x_lb_token: str | None = Header(default=None, alias="X-LB-Token
     usable_slots = sum(node.max_concurrency for node in nodes.values() if node.enabled and node.healthy)
     wait = await asyncio.to_thread(broker.estimated_wait, usable_slots)
     return {
+        "ai_paused": AI_PAUSE_FILE.exists(),
         "estimated_wait_seconds": wait,
         "wait_estimate_excludes_generation": True,
         "queue_length": counts["queued"],
@@ -586,6 +598,29 @@ async def enqueue_request(request: GenerateRequest) -> Job:
                     detail="Idempotency key was already used for a different request",
                 )
             return existing
+    # Preserve access to existing idempotent jobs, but reject new work while
+    # the operator lends these GPUs to another workload. No broker row is made.
+    if AI_PAUSE_FILE.exists():
+        metrics["rejected_total"] += 1
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "AI_PAUSED", "message": "Image generation is temporarily paused by the operator"},
+            headers={"Retry-After": "60"},
+        )
+    if engine_for(request.prompt) == 'flux3':
+        try:
+            data = validate_payload(request.prompt)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
+        if bool(data['reference']) != bool(request.assets) or len(request.assets) > 1:
+            raise HTTPException(status_code=400, detail='Reference asset metadata mismatch')
+        if (len(os.getenv('GENERATION_PIPELINE_TOKEN', '')) < 64
+            or not os.getenv('GENERATION_PIPELINE_REVIEW_URL', '').startswith(('https://', 'http://'))
+            or not FLUX3_SYSTEM_PROMPTS_PATH.is_file()):
+            raise HTTPException(status_code=503, detail='FLUX3 pipeline is not ready')
+    engine = engine_for(request.prompt)
+    if not any(n.enabled and ('flux3' if n.labels.get('model') == 'flux3' else 'flux2') == engine for n in nodes.values()):
+        raise HTTPException(status_code=503, detail='Requested generation engine is not available')
     payload_size = len(
         json.dumps(request.prompt, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     )

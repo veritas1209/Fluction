@@ -4,7 +4,10 @@ import { originalRetentionDays } from '@/lib/retention-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
 import { connectDB } from '@/lib/mongodb';
-import { moderateText, getBlockedReasonMessage } from '@/lib/moderation';
+import { moderateText } from '@/lib/moderation';
+import { generationFailureResponse, moderationFailure, parseModerationFailure, storedGenerationFailure } from '@/lib/generation-failure';
+import { GPU_PAUSED_MESSAGE, pausedGenerationResponse } from '@/lib/generation-availability';
+import { isGenerationPaused } from '@/lib/generation-availability-server';
 import { commitUsage, releaseSlot, tryAcquireSlot } from '@/lib/quota';
 import { CreditDomainError, CreditQuote, quoteGenerationCredits } from '@/lib/credits';
 import {
@@ -12,17 +15,18 @@ import {
   getCreditReservationForUser, releaseFailedCreditReservation,
   refundCreditReservation, releaseCreditReservation, reserveGenerationCredits,
 } from '@/lib/credits-engine';
-import { GenerationProfile, getGenerationProfile, toPublicGenerationProfile } from '@/lib/generation-profile';
+import { GenerationEngine, GenerationProfile, getGenerationProfile, toPublicGenerationProfile } from '@/lib/generation-profile';
 import { GenerationProfileAccessError, resolveGenerationProfile } from '@/lib/generation-profile-server';
 import { recoverGenerationRequest } from '@/lib/generation-recovery-server';
 import { buildFlux2ImageEditWorkflow, buildFlux2Workflow, getDimension, Quality, Ratio } from '@/lib/workflow';
+import { buildFlux3Job } from '@/lib/flux3-workflow';
 import GeneratedImageAccess from '@/models/GeneratedImageAccess';
 import GenerationRequest from '@/models/GenerationRequest';
 import { checkOriginalCapacity, OriginalCapacityError, originalStoreEnabled, readBoundedImage, readOriginal } from '@/lib/original-store';
 import { persistOriginalDelivery } from '@/lib/original-delivery';
 
 export const runtime = 'nodejs';
-const LB_URL = process.env.LB_URL || 'http://172.141.0.208:8000';
+const LB_URL = process.env.LB_URL || 'http://127.0.0.1:8000';
 const LB_TOKEN = process.env.LB_SHARED_TOKEN || '';
 const POLL_MS = 1500;
 const TIMEOUT_MS = Math.max(60000, Number(process.env.LB_JOB_TIMEOUT_MS || 360000));
@@ -56,7 +60,7 @@ class TerminalError extends Error {
   constructor(message: string, readonly state: 'failed' | 'cancelled') { super(message); }
 }
 class RejectedError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly code = 'GENERATION_REJECTED') { super(message); }
 }
 const headers = (contentType = 'application/json') => ({
   'Content-Type': contentType, ...(LB_TOKEN ? { 'X-LB-Token': LB_TOKEN } : {}),
@@ -118,6 +122,7 @@ async function prepare(userId: string, parsed: Parsed, selected: GenerationProfi
     prompt: parsed.prompt, ratio: parsed.ratio, quality: parsed.quality,
     profile: selected.id, steps, requestedSeed: parsed.requestedSeed,
     referenceHash: reference ? digest(reference) : null,
+    ...(selected.engine === 'flux3' ? { engine: 'flux3' } : {}),
   }));
   let row = await GenerationRequest.findOne({ operationId: parsed.requestId })
     .lean<{ userId: unknown; requestHash: string; resolvedSeed: number }>();
@@ -125,7 +130,7 @@ async function prepare(userId: string, parsed: Parsed, selected: GenerationProfi
     try {
       row = await GenerationRequest.findOneAndUpdate({ operationId: parsed.requestId }, { $setOnInsert: {
         operationId: parsed.requestId, userId, state: 'prepared', promptHash: digest(parsed.prompt), prompt: parsed.prompt,
-        requestHash: hash, profile: selected.id, steps, ratio: parsed.ratio, quality: parsed.quality,
+        requestHash: hash, profile: selected.id, engine: selected.engine, steps, ratio: parsed.ratio, quality: parsed.quality,
         requestedSeed: parsed.requestedSeed, resolvedSeed: parsed.requestedSeed < 0 ? randomInt(0, 0x80000000) : parsed.requestedSeed,
         hasReferenceImage: !!reference, referenceHash: reference ? digest(reference) : null,
         images: [], retentionDays, createdAt: new Date(), updatedAt: new Date(),
@@ -205,9 +210,12 @@ async function submit(userId: string, input: Prepared, priority: number): Promis
     const size = getDimension(input.ratio, input.quality);
     const args = { prompt: input.prompt, width: size.width, height: size.height,
       steps: input.resolvedSteps, seed: input.seed, profile: input.selected.id };
-    workflow = asset
-      ? buildFlux2ImageEditWorkflow({ ...args, referenceImage: PLACEHOLDER })
-      : buildFlux2Workflow(args);
+    workflow = input.selected.engine === 'flux3'
+      ? buildFlux3Job({ ...args, referenceImage: asset ? PLACEHOLDER : undefined,
+          operationId: input.requestId, userId })
+      : asset
+        ? buildFlux2ImageEditWorkflow({ ...args, referenceImage: PLACEHOLDER })
+        : buildFlux2Workflow(args);
   } catch (error) {
     if (error instanceof RejectedError) throw error;
     throw new RejectedError('Generation could not be prepared for submission', 502);
@@ -225,10 +233,13 @@ async function submit(userId: string, input: Prepared, priority: number): Promis
       idempotency_key: key,
       request_fingerprint: digest(JSON.stringify({ requestHash: input.requestHash, seed: input.seed, workflow })),
     }), signal: AbortSignal.timeout(LB_FETCH_TIMEOUT_MS) });
-    const data = await res.json().catch(() => ({})) as { job_id?: string; detail?: string; error?: string };
+    const data = await res.json().catch(() => ({})) as { job_id?: string; detail?: string | { code?: string }; error?: string };
     if (res.ok && data.job_id) return data.job_id;
+    if (res.status === 503 && typeof data.detail === 'object' && data.detail?.code === 'AI_PAUSED') {
+      throw new RejectedError(GPU_PAUSED_MESSAGE, 503, 'AI_PAUSED');
+    }
     if (res.status >= 400 && res.status < 500) {
-      throw new RejectedError(data.detail || data.error || 'Submission rejected', res.status);
+      throw new RejectedError(typeof data.detail === 'string' ? data.detail : data.error || 'Submission rejected', res.status);
     }
     const recovered = await jobByKey(key).catch(() => null);
     if (recovered) return recovered.job_id;
@@ -307,10 +318,23 @@ async function finish(userId: string, input: Prepared, id: string, result: Recor
 }
 type StoredRequest = {
   operationId: string; userId: unknown; requestHash: string; prompt: string;
-  profile: 'turbo' | 'base-dev'; steps: number; ratio: Ratio; quality: Quality;
+  profile: 'turbo' | 'base-dev'; engine?: GenerationEngine; steps: number; ratio: Ratio; quality: Quality;
   requestedSeed: number; resolvedSeed: number; hasReferenceImage: boolean;
   state: string; jobId: string | null; images: Location[];
+  failureCode?: string | null;
 };
+async function requestFailure(row: StoredRequest, creditSettled = true) {
+  if (row.failureCode === 'AI_PAUSED') return { ...pausedGenerationResponse(), ...(creditSettled ? {
+    error: GPU_PAUSED_MESSAGE + ' 최종 차감된 크레딧은 없습니다.',
+  } : {}) };
+  if (parseModerationFailure(row.failureCode)) return generationFailureResponse(row.failureCode, creditSettled);
+  // Read old broker failures too, without rewriting historical requests or guessing categories.
+  if (row.jobId) {
+    const job = await jobById(row.jobId).catch(() => null);
+    if (parseModerationFailure(job?.error)) return generationFailureResponse(job?.error, creditSettled);
+  }
+  return generationFailureResponse(row.failureCode, creditSettled);
+}
 async function replayDelivered(userId: string, row: StoredRequest, quote: CreditQuote, adminExempt: boolean) {
   const access = row.jobId ? await GeneratedImageAccess.findOne({
     jobId: row.jobId, userId, expiresAt: { $gt: new Date() },
@@ -321,7 +345,7 @@ async function replayDelivered(userId: string, row: StoredRequest, quote: Credit
     requestId: row.operationId, job_id: row.jobId, state: 'done',
     images: row.images.map((_, i) => '/api/image?job=' + encodeURIComponent(row.jobId!) + '&image=' + i),
     mode: row.hasReferenceImage ? 'image' : 'text',
-    generation: { profile: toPublicGenerationProfile(getGenerationProfile(row.profile)),
+    generation: { profile: toPublicGenerationProfile(getGenerationProfile(row.profile, row.engine ?? 'flux2')),
       steps: row.steps, seed: row.resolvedSeed, credits: quote.totalCredits },
     expiresAt: access.expiresAt, quote, nominalCredits: quote.totalCredits, payableCredits: adminExempt ? 0 : quote.totalCredits, account,
   };
@@ -342,12 +366,16 @@ export async function POST(req: NextRequest) {
     if (existing && String(existing.userId) !== user.userId) {
       throw new InputError('Generation request not found', 404, 'NOT_FOUND');
     }
+    if (!existing && await isGenerationPaused() === true) {
+      return NextResponse.json({ ...pausedGenerationResponse(true), requestId: parsed.requestId },
+        { status: 503, headers: { 'Retry-After': '30', 'Cache-Control': 'no-store' } });
+    }
     const account = await getCreditAccount(user.userId);
     if (!existing || existing.state === 'prepared') await checkOriginalCapacity();
     if (existing) {
       const requestedProfile = parsed.profile === undefined || parsed.profile === null || parsed.profile === ''
         ? 'turbo' : parsed.profile;
-      const profile = getGenerationProfile(existing.profile);
+      const profile = getGenerationProfile(existing.profile, existing.engine ?? 'flux2');
       const requestedSteps = parsed.steps === undefined || parsed.steps === null || parsed.steps === ''
         ? profile.defaultSteps
         : typeof parsed.steps === 'number' && Number.isInteger(parsed.steps)
@@ -360,6 +388,10 @@ export async function POST(req: NextRequest) {
       }
     }
     if (existing && ['released', 'refunded', 'failed'].includes(existing.state)) {
+      const failure = await requestFailure(existing, false);
+      if (failure.code === 'MODERATION_BLOCKED' || failure.code === 'MODERATION_UNAVAILABLE' || failure.code === 'AI_PAUSED') {
+        return NextResponse.json({ ...failure, terminal: true, requestId: parsed.requestId, account }, { status: 409 });
+      }
       return NextResponse.json({
         error: 'Request is closed; use a new requestId',
         code: 'REQUEST_CLOSED',
@@ -368,7 +400,7 @@ export async function POST(req: NextRequest) {
       }, { status: 409 });
     }
     const selected = existing
-      ? { profile: getGenerationProfile(existing.profile), steps: existing.steps }
+      ? { profile: getGenerationProfile(existing.profile, existing.engine ?? 'flux2'), steps: existing.steps }
       : resolveGenerationProfile(parsed.profile, parsed.steps, {
           role: account.isAdmin ? 'admin' : 'user', proActive: account.membership.active,
         });
@@ -377,8 +409,7 @@ export async function POST(req: NextRequest) {
       if (!mod.ok) {
         const unavailable = mod.moderationUnavailable === true;
         return NextResponse.json({
-          error: getBlockedReasonMessage(mod.flaggedCategory ?? 'custom'),
-          code: unavailable ? 'MODERATION_UNAVAILABLE' : 'MODERATION_BLOCKED',
+          ...generationFailureResponse(moderationFailure(mod, 'input')),
           noSubmission: true,
         }, { status: unavailable ? 503 : 400 });
       }
@@ -410,7 +441,7 @@ export async function POST(req: NextRequest) {
         } else {
           const fenced = await GenerationRequest.updateOne(
             { operationId: input.requestId, userId: user.userId, state: 'prepared', jobId: null },
-            { $set: { state: 'closing', prompt: null, failureCode: 'MODERATION_BLOCKED', updatedAt: new Date() } },
+            { $set: { state: 'closing', prompt: null, failureCode: storedGenerationFailure(moderationFailure(mod, 'input')), updatedAt: new Date() } },
           );
           if (fenced.modifiedCount !== 1) {
             throw new PendingError('Another request worker advanced this generation');
@@ -426,8 +457,8 @@ export async function POST(req: NextRequest) {
           );
         }
         return NextResponse.json({
-          error: getBlockedReasonMessage(mod.flaggedCategory ?? 'custom'),
-          code: unavailable ? 'MODERATION_UNAVAILABLE' : 'MODERATION_BLOCKED',
+          ...generationFailureResponse(moderationFailure(mod, 'input'), !unavailable),
+          ...(unavailable ? {} : { terminal: true }),
         }, { status: unavailable ? 503 : 400 });
       }
     }
@@ -558,16 +589,17 @@ export async function POST(req: NextRequest) {
       await releaseFailedCreditReservation(input.requestId);
       await releaseSlot(user.userId, input.requestId);
       await GenerationRequest.updateOne({ operationId: input.requestId, userId: user.userId },
-        { $set: { state: 'failed', prompt: null, failureCode: error.state.toUpperCase(), updatedAt: new Date() } });
-      return NextResponse.json({ error: error.message, code: 'GENERATION_TECHNICAL_FAILURE',
-        requestId: input.requestId, terminal: true }, { status: 502 });
+        { $set: { state: 'failed', prompt: null, failureCode: storedGenerationFailure(error.message, error.state.toUpperCase()), updatedAt: new Date() } });
+      const failure = generationFailureResponse(error.message);
+      return NextResponse.json({ ...failure,
+        requestId: input.requestId, terminal: true }, { status: failure.code === 'MODERATION_BLOCKED' ? 400 : failure.code === 'MODERATION_UNAVAILABLE' ? 503 : 502 });
     }
     if (error instanceof RejectedError) {
       if (input && !knownJobId) {
         const fenced = await GenerationRequest.updateOne(
           { operationId: input.requestId, userId: user.userId,
             state: { $in: ['dispatching', 'submitting'] }, jobId: null },
-          { $set: { state: 'closing', failureCode: 'LB_REJECTED', updatedAt: new Date() } },
+          { $set: { state: 'closing', failureCode: error.code === 'AI_PAUSED' ? 'AI_PAUSED' : 'LB_REJECTED', updatedAt: new Date() } },
         );
         if (fenced.modifiedCount !== 1) {
           return NextResponse.json({
@@ -581,7 +613,7 @@ export async function POST(req: NextRequest) {
           await releaseSlot(user.userId, input.requestId);
           await GenerationRequest.updateOne(
             { operationId: input.requestId, userId: user.userId, state: 'closing' },
-            { $set: { state: 'released', prompt: null, failureCode: 'LB_REJECTED', updatedAt: new Date() } },
+            { $set: { state: 'released', prompt: null, failureCode: error.code === 'AI_PAUSED' ? 'AI_PAUSED' : 'LB_REJECTED', updatedAt: new Date() } },
           );
         } else {
           return NextResponse.json({
@@ -590,7 +622,8 @@ export async function POST(req: NextRequest) {
           }, { status: 202 });
         }
       }
-      return NextResponse.json({ error: error.message, code: 'GENERATION_REJECTED', terminal: true },
+      return NextResponse.json(error.code === 'AI_PAUSED' ? pausedGenerationResponse(true)
+        : { error: error.message, code: error.code, terminal: true },
         { status: error.status >= 400 && error.status < 600 ? error.status : 500 });
     }
     if (error instanceof PendingError) return NextResponse.json({
@@ -617,6 +650,8 @@ export async function GET(req: NextRequest) {
       });
       const data = await res.json();
       return NextResponse.json({ queue_length: data.queue_length,
+        ai_paused: typeof data.ai_paused === 'boolean' ? data.ai_paused : null,
+        availabilityMessage: data.ai_paused === true ? GPU_PAUSED_MESSAGE : null,
         estimated_wait_seconds: data.estimated_wait_seconds ?? null,
         wait_estimate_excludes_generation: true }, { status: res.status, headers: { 'Cache-Control': 'no-store' } });
     } catch { return NextResponse.json({ error: 'Status unavailable' }, { status: 503 }); }
@@ -635,7 +670,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         pending: !terminal, terminal, requestId: id, jobId: row.jobId,
         operationState: null, jobState: null, resultState: row.state,
-        code: terminal ? 'REQUEST_CLOSED' : 'GENERATION_PENDING',
+        ...(terminal ? await requestFailure(row) : { code: 'GENERATION_PENDING' }),
       });
     }
     if (op.state === 'released' || op.state === 'refunded') {
@@ -648,6 +683,7 @@ export async function GET(req: NextRequest) {
         pending: false, terminal: true, requestId: id, jobId: op.jobId,
         operationState: op.state, jobState: null, resultState: op.state,
         quote: op.quote, account: op.account,
+        ...(await requestFailure(row)),
       });
     }
     if (row.state === 'delivered' && op.state === 'committed') {
@@ -671,6 +707,7 @@ export async function GET(req: NextRequest) {
         pending: false, terminal: true, requestId: id, jobId: row.jobId,
         operationState: op.state, jobState: row.state === 'failed' ? 'failed' : null,
         resultState: row.state, quote: op.quote, account: op.account,
+        ...(await requestFailure(row, false)),
       });
     }
     let jobId = op.jobId || row.jobId;
@@ -682,6 +719,11 @@ export async function GET(req: NextRequest) {
           { $set: { jobId, state: 'accepted', updatedAt: new Date() } });
         await attachCreditReservationJob(id, jobId);
       } else {
+        if (await isGenerationPaused() === true) {
+          return NextResponse.json({ ...pausedGenerationResponse(), pending: true, terminal: false,
+            requestId: id, jobId: null, operationState: op.state, resultState: row.state,
+            quote: op.quote, account: op.account }, { headers: { 'Cache-Control': 'no-store' } });
+        }
         return NextResponse.json({
           pending: true, terminal: false, needsRequestReplay: true,
           requestId: id, jobId: null, operationState: op.state,
@@ -694,16 +736,16 @@ export async function GET(req: NextRequest) {
       await releaseFailedCreditReservation(id);
       await releaseSlot(user.userId, id);
       await GenerationRequest.updateOne({ operationId: id, userId: user.userId },
-        { $set: { state: 'failed', prompt: null, failureCode: job.state.toUpperCase(), updatedAt: new Date() } });
+        { $set: { state: 'failed', prompt: null, failureCode: storedGenerationFailure(job.error, job.state.toUpperCase()), updatedAt: new Date() } });
       return NextResponse.json({
         pending: false, terminal: true, requestId: id, jobId,
         operationState: 'released', jobState: job.state, resultState: 'failed',
-        code: 'GENERATION_TECHNICAL_FAILURE', error: job.error || 'Generation failed',
+        ...generationFailureResponse(job.error),
         account: await getCreditAccount(user.userId),
       });
     }
     if (job.state === 'done' && job.result?.images?.length) {
-      const selected = getGenerationProfile(row.profile);
+      const selected = getGenerationProfile(row.profile, row.engine ?? 'flux2');
       const input: Prepared = {
         requestId: id, prompt: row.prompt, ratio: row.ratio, quality: row.quality,
         profile: row.profile, steps: row.steps, requestedSeed: row.requestedSeed, file: null,
@@ -728,7 +770,7 @@ export async function GET(req: NextRequest) {
     }
     if (error instanceof TerminalError) {
       return NextResponse.json({ pending: false, terminal: true, requestId: id,
-        resultState: 'failed', code: 'GENERATION_TECHNICAL_FAILURE', error: error.message });
+        resultState: 'failed', ...generationFailureResponse(error.message) });
     }
     console.error('[generate/status]', error);
     return NextResponse.json({ error: 'Status unavailable' }, { status: 500 });

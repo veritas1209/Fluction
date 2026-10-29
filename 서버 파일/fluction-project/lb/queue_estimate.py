@@ -5,6 +5,9 @@ import statistics
 
 
 def steps(prompt):
+    metadata = prompt.get('__fluction_flux3__', {})
+    if isinstance(metadata, dict) and type(metadata.get('steps')) is int and 1 <= metadata['steps'] <= 100:
+        return metadata['steps']
     values = [node.get('inputs', {}).get('steps') for node in prompt.values() if isinstance(node, dict)]
     return max([int(value) for value in values if isinstance(value, (int, float)) and 1 <= value <= 100] or [8])
 

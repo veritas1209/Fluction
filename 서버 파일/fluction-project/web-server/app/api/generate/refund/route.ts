@@ -11,7 +11,7 @@ import GeneratedImageAccess from '@/models/GeneratedImageAccess';
 import GenerationRequest from '@/models/GenerationRequest';
 import { readOriginal } from '@/lib/original-store';
 
-const LB_URL = process.env.LB_URL || 'http://172.141.0.208:8000';
+const LB_URL = process.env.LB_URL || 'http://127.0.0.1:8000';
 const LB_TOKEN = process.env.LB_SHARED_TOKEN || '';
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const JOB_ID = /^[a-f0-9]{32}$/;
