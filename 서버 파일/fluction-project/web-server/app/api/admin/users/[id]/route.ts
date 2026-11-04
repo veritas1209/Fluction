@@ -45,11 +45,11 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       return NextResponse.json({ error: 'No valid updates' }, { status: 400 });
     }
     if (Object.keys(updates).length) await User.updateOne({ _id: id }, { $set: updates });
-    const user = await User.findById(id).select('username email role dailyCount totalCount inFlight createdAt').lean();
+    const user = await User.findById(id).select('username email role dailyCount inFlight createdAt').lean();
     const account = await getCreditAccount(id);
     return NextResponse.json({ user: {
       id: String(user!._id), username: user!.username, email: user!.email ?? null,
-      role: account.isAdmin ? 'admin' : account.membership.active ? 'pro' : 'user', dailyCount: user!.dailyCount ?? 0, totalCount: user!.totalCount ?? 0,
+      role: account.isAdmin ? 'admin' : account.membership.active ? 'pro' : 'user', dailyCount: user!.dailyCount ?? 0,
       inFlight: user!.inFlight ?? false, createdAt: user!.createdAt,
       account, proExpiresAt: account.membership.expiresAt,
     } });

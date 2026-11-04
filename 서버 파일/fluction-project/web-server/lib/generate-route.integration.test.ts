@@ -730,11 +730,12 @@ test('concurrent actual POST calls produce one LB submission and one usage compl
   assert.ok([200, 202].includes(second.status));
   const operation = await engine.getCreditReservationForUser(requestId, userId);
   const saved = await User.findById(userId).lean<{
-    activeGenerationRequestIds: string[]; totalCount: number;
+    activeGenerationRequestIds: string[]; dailyCount: number;
   }>();
   assert.equal(operation?.state, 'committed');
   assert.deepEqual(saved?.activeGenerationRequestIds, []);
-  assert.equal(saved?.totalCount, 1);
+  assert.equal(saved?.dailyCount, 1);
+  assert.equal(Object.hasOwn(saved!, 'totalCount'), false);
 });
 
 test('async admission survives a closed browser: server recovery stores PRO originals and enforces ownership', async () => {

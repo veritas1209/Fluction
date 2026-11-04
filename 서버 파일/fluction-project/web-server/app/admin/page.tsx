@@ -6,7 +6,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
-import CosmicBackground from '@/components/CosmicBackground';
+import AmbientPage from '@/components/AmbientPage';
 import ModerationPolicyPanel from '@/components/admin/ModerationPolicyPanel';
 import OperationalAlertsPanel from '@/components/admin/OperationalAlertsPanel';
 import type { CreditAccountView } from '@/lib/credits';
@@ -15,7 +15,6 @@ interface Stats {
   totalUsers: number;
   todayUsers: number;
   todayCount: number;
-  totalCount: number;
 }
 
 interface AdminUser {
@@ -23,7 +22,6 @@ interface AdminUser {
   username: string;
   email: string | null;
   role: 'user' | 'pro' | 'admin';
-  totalCount: number;
   inFlight: boolean;
   createdAt: string;
   account: CreditAccountView | null;
@@ -176,8 +174,7 @@ export default function AdminPage() {
 
   if (authChecking) {
     return (
-      <>
-        <CosmicBackground position="center" />
+      <AmbientPage>
         <main
           style={{
             minHeight: '100vh',
@@ -189,13 +186,12 @@ export default function AdminPage() {
         >
           <p>인증 확인 중...</p>
         </main>
-      </>
+      </AmbientPage>
     );
   }
 
   return (
-    <>
-      <CosmicBackground position="center" />
+    <AmbientPage>
       <Navbar variant="authenticated" />
 
       <main
@@ -237,7 +233,7 @@ export default function AdminPage() {
             </a>
           </div>
 
-          {/* 통계 카드 4개 */}
+          {/* 통계 카드 */}
           <div
             style={{
               display: 'grid',
@@ -249,7 +245,6 @@ export default function AdminPage() {
             <StatCard label="전체 사용자" value={stats?.totalUsers ?? '-'} accent="violet" />
             <StatCard label="오늘 가입" value={stats?.todayUsers ?? '-'} accent="green" />
             <StatCard label="오늘 생성" value={stats?.todayCount ?? '-'} accent="violet" />
-            <StatCard label="누적 생성" value={stats?.totalCount ?? '-'} accent="green" />
           </div>
 
           <OperationalAlertsPanel />
@@ -301,20 +296,19 @@ export default function AdminPage() {
                     <Th>역할</Th>
                     <Th>멤버십</Th>
                     <Th align="right">사용 가능 C</Th>
-                    <Th align="right">누적</Th>
                     <Th>가입일</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                         로딩 중...
                       </td>
                     </tr>
                   ) : users.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                         사용자가 없습니다
                       </td>
                     </tr>
@@ -346,7 +340,6 @@ export default function AdminPage() {
                         </Td>
                         <Td><MembershipBadge account={u.account} /></Td>
                         <Td align="right">{u.account?.isAdmin ? '차감 면제' : `${(u.account?.balances.available ?? 0).toLocaleString('ko-KR')} C`}</Td>
-                        <Td align="right">{u.totalCount}</Td>
                         <Td>{formatDate(u.createdAt)}</Td>
                       </tr>
                     ))
@@ -408,18 +401,18 @@ export default function AdminPage() {
           error={error}
         />
       )}
-    </>
+    </AmbientPage>
   );
 }
 
 function StatCard({ label, value, accent }: { label: string; value: number | string; accent: 'violet' | 'green' }) {
-  const glowColor = accent === 'violet' ? 'var(--accent-violet-glow)' : 'var(--accent-green-glow)';
+  const glowColor = accent === 'violet' ? 'var(--accent-violet-glow)' : 'var(--accent-highlight-glow)';
   return (
     <div
       className="glass-card tech-stat-card"
       style={{
         padding: '1.25rem',
-        borderColor: accent === 'violet' ? 'rgba(139, 92, 246, 0.2)' : 'rgba(0, 255, 106, 0.38)',
+        borderColor: accent === 'violet' ? 'rgba(139, 92, 246, 0.2)' : 'rgba(var(--accent-highlight-rgb), 0.38)',
       }}
     >
       <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: '0.4rem' }}>{label}</p>
@@ -440,7 +433,7 @@ function StatCard({ label, value, accent }: { label: string; value: number | str
 function RoleBadge({ role }: { role: 'user' | 'pro' | 'admin' }) {
   const colors: Record<string, { bg: string; fg: string; border: string }> = {
     user:  { bg: 'rgba(148, 163, 184, 0.1)', fg: '#cbd5e1',                 border: 'rgba(148, 163, 184, 0.3)' },
-    pro:   { bg: 'rgba(0, 255, 106, 0.12)',  fg: 'var(--accent-green-glow)',  border: 'rgba(0, 255, 106, 0.48)' },
+    pro:   { bg: 'rgba(var(--accent-highlight-rgb), 0.12)',  fg: 'var(--accent-highlight-glow)',  border: 'rgba(var(--accent-highlight-rgb), 0.48)' },
     admin: { bg: 'rgba(139, 92, 246, 0.1)',  fg: 'var(--accent-violet-glow)', border: 'rgba(139, 92, 246, 0.4)' },
   };
   const c = colors[role];
@@ -475,8 +468,8 @@ function MembershipBadge({ account }: { account: CreditAccountView | null }) {
     <span style={{
       display: 'inline-block',
       padding: '0.15rem 0.45rem',
-      border: `1px solid ${account?.membership.active ? 'rgba(0,255,106,.46)' : 'rgba(148,163,184,.28)'}`,
-      color: account?.membership.active ? 'var(--accent-green-glow)' : 'var(--text-muted)',
+      border: `1px solid ${account?.membership.active ? 'rgba(var(--accent-highlight-rgb), .46)' : 'rgba(148,163,184,.28)'}`,
+      color: account?.membership.active ? 'var(--accent-highlight-glow)' : 'var(--text-muted)',
       font: '0.64rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace',
       whiteSpace: 'nowrap',
     }}>
@@ -659,7 +652,6 @@ function UserModal({
           <InfoRow label="사용 가능 크레딧" value={user.account?.isAdmin ? '관리자 차감 면제' : `${(user.account?.balances.available ?? 0).toLocaleString('ko-KR')} C`} />
           <InfoRow label="예약 크레딧" value={`${(user.account?.balances.reserved ?? 0).toLocaleString('ko-KR')} C`} />
           <InfoRow label="PRO 만료" value={formatAdminDate(user.account?.membership.expiresAt ?? null)} />
-          <InfoRow label="누적 생성" value={String(user.totalCount)} />
           <InfoRow label="가입일" value={formatDate(user.createdAt)} />
           <InfoRow label="상태" value={user.inFlight ? '생성 중' : '대기'} />
         </div>
@@ -718,7 +710,7 @@ function UserModal({
             활성화·갱신·재가입마다 50,000 C 지급 · 일일 3,000 C는 하루 1회 · 전환일 일반 1,000 C와 중복 가능 · 이월 상한 없음
           </p>
           {user.account?.membership.active && (
-            <p style={{ marginBottom: '.7rem', color: 'var(--accent-green-glow)', fontSize: '.78rem' }}>
+            <p style={{ marginBottom: '.7rem', color: 'var(--accent-highlight-glow)', fontSize: '.78rem' }}>
               현재 만료: {formatAdminDate(user.account.membership.expiresAt)}
             </p>
           )}

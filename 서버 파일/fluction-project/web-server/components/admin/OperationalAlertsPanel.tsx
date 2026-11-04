@@ -60,7 +60,7 @@ export default function OperationalAlertsPanel() {
     <section className="glass-card" style={{
       padding: '1.25rem',
       marginBottom: '1.5rem',
-      borderColor: criticalCount ? 'rgba(248, 113, 113, 0.6)' : 'rgba(0, 255, 106, 0.38)',
+      borderColor: criticalCount ? 'rgba(248, 113, 113, 0.6)' : 'rgba(var(--accent-highlight-rgb), 0.38)',
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center' }}>
         <div>
@@ -74,7 +74,7 @@ export default function OperationalAlertsPanel() {
 
       {error && <p style={{ color: '#f87171', marginTop: '0.8rem' }}>{error}</p>}
       {!error && visible.length === 0 && (
-        <p style={{ color: 'var(--accent-green-glow)', marginTop: '0.9rem' }}>
+        <p style={{ color: 'var(--accent-highlight-glow)', marginTop: '0.9rem' }}>
           현재 수집된 운영 경보가 없습니다.
         </p>
       )}
@@ -87,7 +87,7 @@ export default function OperationalAlertsPanel() {
             <article key={alert.fingerprint} className="tech-list-row" style={{
               padding: '0.75rem',
               border: '1px solid var(--border-subtle)',
-              borderLeft: `4px solid ${alert.status === 'resolved' ? '#00ff6a' : color}`,
+              borderLeft: `4px solid ${alert.status === 'resolved' ? 'var(--accent-highlight)' : color}`,
               borderRadius: '8px',
               opacity: alert.status === 'resolved' ? 0.65 : 1,
             }}>

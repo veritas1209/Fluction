@@ -2,15 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import Navbar from '@/components/Navbar';
-import CosmicBackground from '@/components/CosmicBackground';
+import AmbientPage from '@/components/AmbientPage';
 import type { CreditAccountView } from '@/lib/credits';
 
 interface UserInfo {
   username: string;
   email: string | null;
   role: string;
-  totalCount: number;
   createdAt: string;
   account: CreditAccountView | null;
 }
@@ -29,7 +29,6 @@ export default function MyPage() {
             username: d.username,
             email: d.email,
             role: d.role,
-            totalCount: d.totalCount || 0,
             createdAt: d.createdAt,
             account: d.account ?? null,
           });
@@ -40,13 +39,12 @@ export default function MyPage() {
 
   if (loading) {
     return (
-      <>
-        <CosmicBackground position="center" />
+      <AmbientPage>
         <Navbar variant="authenticated" />
         <main style={{ position: 'relative', zIndex: 1, paddingTop: '120px', textAlign: 'center', color: 'var(--text-muted)' }}>
           불러오는 중...
         </main>
-      </>
+      </AmbientPage>
     );
   }
 
@@ -56,8 +54,7 @@ export default function MyPage() {
   }
 
   return (
-    <>
-      <CosmicBackground position="center" />
+    <AmbientPage>
       <Navbar variant="authenticated" />
 
       <main
@@ -93,6 +90,7 @@ export default function MyPage() {
           <CreditSection account={user.account} />
           <ProfileSection user={user} onUpdate={(email) => setUser({ ...user, email })} />
           <PasswordSection />
+          <PolicySection />
           <DeleteSection username={user.username} />
         </div>
       </main>
@@ -103,12 +101,12 @@ export default function MyPage() {
           position: relative;
           margin-bottom: 2rem;
           padding-left: 1rem;
-          border-left: 2px solid rgba(84,255,151,.88);
+          border-left: 2px solid rgba(var(--accent-highlight-rgb), .88);
         }
         .mypage-eyebrow {
           display: block;
           margin-bottom: .65rem;
-          color: rgba(118,255,173,.94);
+          color: rgba(var(--accent-highlight-glow-rgb), .94);
           font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           font-size: .67rem;
           letter-spacing: .13em;
@@ -121,7 +119,7 @@ export default function MyPage() {
             linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px) 0 0 / 42px 42px,
             rgba(6,9,16,.8);
           clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
-          box-shadow: 0 24px 70px rgba(0,0,0,.35), inset 0 0 42px rgba(0,255,106,.03);
+          box-shadow: 0 24px 70px rgba(0,0,0,.35), inset 0 0 42px rgba(var(--accent-highlight-rgb), .03);
         }
         .mypage-panel::before {
           content: '';
@@ -130,8 +128,8 @@ export default function MyPage() {
           left: 9px;
           width: 28px;
           height: 28px;
-          border-top: 1px solid rgba(84,255,151,.74);
-          border-left: 1px solid rgba(84,255,151,.74);
+          border-top: 1px solid rgba(var(--accent-highlight-rgb), .74);
+          border-left: 1px solid rgba(var(--accent-highlight-rgb), .74);
           pointer-events: none;
         }
         .mypage-panel::after {
@@ -141,7 +139,7 @@ export default function MyPage() {
           right: 48px;
           width: 90px;
           height: 3px;
-          background: rgba(50,255,131,.9);
+          background: rgba(var(--accent-highlight-rgb), .9);
           pointer-events: none;
         }
         .mypage-panel-danger {
@@ -171,8 +169,8 @@ export default function MyPage() {
           grid-template-columns: 1.2fr repeat(4, minmax(0, .8fr));
           gap: 1px;
           margin-bottom: 1rem;
-          border: 1px solid rgba(0,255,106,.25);
-          background: rgba(0,255,106,.2);
+          border: 1px solid rgba(var(--accent-highlight-rgb), .25);
+          background: rgba(var(--accent-highlight-rgb), .2);
         }
         .credit-overview-cell {
           min-width: 0;
@@ -193,7 +191,7 @@ export default function MyPage() {
           font-weight: 600;
         }
         .credit-overview-cell:first-child strong {
-          color: var(--accent-green-glow);
+          color: var(--accent-highlight-glow);
           font-family: var(--font-audiowide), Audiowide, sans-serif;
           font-size: clamp(1.35rem, 4vw, 2rem);
         }
@@ -215,8 +213,8 @@ export default function MyPage() {
         }
         .credit-membership-state {
           padding: .28rem .45rem;
-          border: 1px solid rgba(0,255,106,.38);
-          color: var(--accent-green-glow);
+          border: 1px solid rgba(var(--accent-highlight-rgb), .38);
+          color: var(--accent-highlight-glow);
           font: .62rem/1 ui-monospace, SFMono-Regular, Consolas, monospace;
           white-space: nowrap;
         }
@@ -244,14 +242,14 @@ export default function MyPage() {
           transition: filter 160ms ease, transform 160ms ease, opacity 160ms ease;
         }
         .mypage-action-button {
-          border: 1px solid rgba(190,166,255,.8);
-          background: #7540e8;
-          color: white;
+          border: 1px solid var(--button-border);
+          background: var(--button-gradient);
+          color: var(--button-foreground);
         }
         .mypage-ghost-button {
-          border: 1px solid rgba(193,201,218,.24);
-          background: rgba(3,6,12,.72);
-          color: rgba(243,240,255,.9);
+          border: 1px solid var(--button-border);
+          background: var(--button-gradient);
+          color: var(--button-foreground);
         }
         .mypage-danger-button {
           border: 1px solid rgba(248,113,113,.62);
@@ -276,6 +274,36 @@ export default function MyPage() {
           outline: 2px solid var(--accent-violet-glow);
           outline-offset: 3px;
         }
+        .mypage-policy-link {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 1rem;
+          min-height: 58px;
+          padding: .9rem .75rem;
+          color: var(--text-primary);
+          text-decoration: none;
+          font-size: .95rem;
+          transition: background-color 160ms ease;
+        }
+        .mypage-policy-link + .mypage-policy-link {
+          border-top: 1px solid rgba(193,201,218,.14);
+        }
+        .mypage-policy-link > span {
+          display: flex;
+          align-items: center;
+          gap: .75rem;
+        }
+        .mypage-policy-link svg {
+          flex-shrink: 0;
+          color: var(--accent-highlight-glow);
+        }
+        .mypage-policy-link:hover { background: rgba(var(--accent-highlight-rgb), .08); }
+        .mypage-policy-link:focus-visible {
+          outline: 2px solid var(--accent-highlight-glow);
+          outline-offset: -2px;
+          background: rgba(var(--accent-highlight-rgb), .08);
+        }
         @media (max-width: 560px) {
           .mypage-main { padding-left: 1rem !important; padding-right: 1rem !important; }
           .mypage-panel { padding: 1.45rem !important; }
@@ -287,10 +315,41 @@ export default function MyPage() {
         @media (prefers-reduced-motion: reduce) {
           .mypage-action-button,
           .mypage-ghost-button,
-          .mypage-danger-button { transition: none; }
+          .mypage-danger-button,
+          .mypage-policy-link { transition: none; }
         }
       `}</style>
-    </>
+    </AmbientPage>
+  );
+}
+
+function PolicySection() {
+  return (
+    <section className="mypage-panel" style={sectionStyle} aria-labelledby="policy-section-title">
+      <h2 id="policy-section-title" style={sectionTitleStyle}>약관 및 정책</h2>
+      <nav aria-label="약관 및 정책">
+        <Link href="/terms" className="mypage-policy-link">
+          <span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+              <path d="M14 3v6h6M8 13h8M8 17h6" />
+            </svg>
+            이용약관
+          </span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </Link>
+        <Link href="/privacy" className="mypage-policy-link">
+          <span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M12 3 4 6v6c0 4.5 5 8 8 9 3-1 8-4.5 8-9V6z" />
+              <path d="m8.5 12 2.5 2.5 4.5-5" />
+            </svg>
+            개인정보처리방침
+          </span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </Link>
+      </nav>
+    </section>
   );
 }
 
@@ -397,7 +456,6 @@ function ProfileSection({ user, onUpdate }: { user: UserInfo; onUpdate: (email: 
         <Field label="아이디" value={user.username} readOnly />
         <Field label="권한" value={user.role === 'admin' ? '관리자' : user.role === 'pro' ? 'Pro' : '일반 사용자'} readOnly />
         <Field label="가입일" value={formattedDate} readOnly />
-        <Field label="누적 생성 수" value={`${user.totalCount}장`} readOnly />
 
         <div>
           <label style={labelStyle}>이메일</label>
@@ -417,7 +475,7 @@ function ProfileSection({ user, onUpdate }: { user: UserInfo; onUpdate: (email: 
         {message && (
           <div style={{
             fontSize: '0.85rem',
-            color: message.type === 'success' ? 'var(--accent-green-glow)' : '#fca5a5',
+            color: message.type === 'success' ? 'var(--accent-highlight-glow)' : '#fca5a5',
           }}>
             {message.text}
           </div>
@@ -511,7 +569,7 @@ function PasswordSection() {
         {message && (
           <div style={{
             fontSize: '0.85rem',
-            color: message.type === 'success' ? 'var(--accent-green-glow)' : '#fca5a5',
+            color: message.type === 'success' ? 'var(--accent-highlight-glow)' : '#fca5a5',
           }}>
             {message.text}
           </div>

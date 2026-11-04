@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useEffect, useRef, useState } from 'react';
 import Navbar from '@/components/Navbar';
-import CosmicBackground from '@/components/CosmicBackground';
+import AmbientPage from '@/components/AmbientPage';
 import styles from './recover.module.css';
 
 type Mode = 'id' | 'password';
@@ -136,5 +136,5 @@ function RecoveryConsole() {
 }
 
 export default function RecoverPage() {
-  return <><CosmicBackground position="right" /><Navbar variant="minimal" /><Suspense><RecoveryConsole /></Suspense></>;
+  return <AmbientPage><Navbar variant="minimal" /><Suspense><RecoveryConsole /></Suspense></AmbientPage>;
 }

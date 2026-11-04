@@ -1,0 +1,47 @@
+/* Generation controls only. Preserve the approved indigo/periwinkle base. */
+.generation-workspace .model-option.active,
+.generation-workspace .option-btn.active,
+.generation-workspace .send-btn,
+.generation-workspace .hamburger-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--button-gradient);
+  border-color: rgba(219, 223, 255, .48);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.26), inset 0 -1px 2px rgba(25,18,91,.17), 0 4px 10px rgba(0,0,0,.12);
+}
+.generation-workspace .model-option.active { clip-path: none; border-radius: 11px; }
+.generation-workspace .option-btn.active {
+  clip-path: none;
+  /* Override the legacy square active-state rules on this route only. */
+  border-radius: 8px !important;
+  border-color: rgba(219, 223, 255, .48) !important;
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.26), inset 0 -1px 2px rgba(25,18,91,.17), 0 4px 10px rgba(0,0,0,.12) !important;
+}
+.generation-workspace .send-btn[data-state='idle'] { clip-path: none; border-radius: 8px !important; }
+.generation-workspace .hamburger-btn { position: fixed; clip-path: none; border-radius: 10px !important; }
+.generation-workspace .model-option.active::before,
+.generation-workspace .option-btn.active::before,
+.generation-workspace .send-btn::before,
+.generation-workspace .hamburger-btn::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(ellipse 100% 200% at 15% 0%, rgba(255,255,255,.14), transparent 64%), linear-gradient(180deg, rgba(255,255,255,.07), transparent 50%, rgba(32,23,100,.035));
+}
+.generation-workspace .model-option.active::after,
+.generation-workspace .option-btn.active::after,
+.generation-workspace .send-btn::after,
+.generation-workspace .hamburger-btn::after {
+  content: ''; position: absolute; z-index: 1; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(145deg, rgba(255,255,255,.65), rgba(255,255,255,.02) 30%, transparent 60%, rgba(255,255,255,.3));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.generation-workspace .model-option.active .model-option-copy,
+.generation-workspace .model-option.active .model-access { position: relative; z-index: 2; }
+.generation-workspace .model-option.active .model-access { background: rgba(255,255,255,.055); }
+.generation-workspace .dice-btn {
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(10,8,20,.4); color: var(--accent-violet-glow); border-color: var(--border-subtle);
+}
+.generation-workspace .dice-btn:hover { background: rgba(129,116,189,.09); border-color: #a79ad0; }
+.generation-workspace .dice-btn svg { display: block; flex-shrink: 0; }

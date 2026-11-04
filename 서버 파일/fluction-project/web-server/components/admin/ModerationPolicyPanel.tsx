@@ -188,7 +188,7 @@ export default function ModerationPolicyPanel() {
             항목을 편집한 뒤 우측의 일괄 적용을 누르면 실행 중인 서비스에 한 번에 반영됩니다.
           </p>
           <p style={{
-            color: policy.modelStatus?.ok ? 'var(--accent-green-glow)' : '#f87171',
+            color: policy.modelStatus?.ok ? 'var(--accent-highlight-glow)' : '#f87171',
             fontSize: '0.76rem',
             marginTop: '0.35rem',
           }}>
@@ -241,11 +241,11 @@ export default function ModerationPolicyPanel() {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginTop: '0.9rem' }}>
         <p style={{ padding: '0.75rem', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.78rem', lineHeight: 1.7 }}>
-          <strong style={{ color: 'var(--accent-green-glow)' }}>선정성 · {policy.sexualBlockThreshold}점 이상 즉시 차단</strong><br />
+          <strong style={{ color: 'var(--accent-highlight-glow)' }}>선정성 · {policy.sexualBlockThreshold}점 이상 즉시 차단</strong><br />
           선정성 분류의 점수만 합산합니다. 폭력·학생·나이 관련 점수는 더하지 않습니다.
         </p>
         <p style={{ padding: '0.75rem', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.78rem', lineHeight: 1.7 }}>
-          <strong style={{ color: 'var(--accent-green-glow)' }}>나머지 모든 요청 · Qwen 맥락 검토</strong><br />
+          <strong style={{ color: 'var(--accent-highlight-glow)' }}>나머지 모든 요청 · Qwen 맥락 검토</strong><br />
           단어 점수가 0이어도 AI가 판단합니다. 단어 점수는 검토 순서에만 반영하며, 오래 기다린 요청도 우선 처리합니다.
         </p>
       </div>
@@ -378,7 +378,7 @@ export default function ModerationPolicyPanel() {
               title={item.enabled ? '클릭하면 비활성화됩니다.' : '클릭하면 활성화됩니다.'}
               style={{
                 padding: '0.35rem',
-                color: item.enabled ? 'var(--accent-green-glow)' : 'var(--text-muted)',
+                color: item.enabled ? 'var(--accent-highlight-glow)' : 'var(--text-muted)',
               }}>
               {item.enabled ? 'ON' : 'OFF'}
             </button>
@@ -393,7 +393,7 @@ export default function ModerationPolicyPanel() {
         {policy.updatedAt ? ` · 최근 저장 ${new Date(policy.updatedAt).toLocaleString('ko-KR')}` : ''}
         {dirty ? ' · 저장되지 않은 변경사항 있음' : ' · 서버 적용 상태'}
       </p>
-      {message && <p style={{ marginTop: '0.7rem', color: 'var(--accent-green-glow)', fontSize: '0.82rem' }}>{message}</p>}
+      {message && <p style={{ marginTop: '0.7rem', color: 'var(--accent-highlight-glow)', fontSize: '0.82rem' }}>{message}</p>}
     </section>
   );
 }

@@ -28,13 +28,13 @@ export async function GET(req: NextRequest) {
     const [total, users] = await Promise.all([
       User.countDocuments(filter),
       User.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)
-        .select('username email role dailyCount totalCount inFlight inFlightCount createdAt').lean(),
+        .select('username email role dailyCount inFlight inFlightCount createdAt').lean(),
     ]);
     const items = await Promise.all(users.map(async (user) => {
       const account = await getCreditAccount(String(user._id));
       return {
         id: String(user._id), username: user.username, email: user.email ?? null, role: account.isAdmin ? 'admin' : account.membership.active ? 'pro' : 'user',
-        dailyCount: user.dailyCount ?? 0, totalCount: user.totalCount ?? 0,
+        dailyCount: user.dailyCount ?? 0,
         inFlight: (user.inFlightCount ?? 0) > 0 || user.inFlight === true,
         createdAt: user.createdAt, account, proExpiresAt: account.membership.expiresAt,
       };

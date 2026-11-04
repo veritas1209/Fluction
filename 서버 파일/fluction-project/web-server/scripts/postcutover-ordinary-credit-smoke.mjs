@@ -26,7 +26,7 @@ Fixed target: ${ORIGIN}
 2. Assert ordinary/non-PRO/non-admin state and 1,000 daily credits.
 3. Assert the server Turbo/8-step/low quote is 100 credits.
 4. Generate once, recovering with GET and the same UUID if needed.
-5. Assert 1,000 -> 900, totalCount 0 -> 1, and decode the protected image in Chrome.
+5. Assert 1,000 -> 900 with no lifetime counter and decode the protected image in Chrome.
 6. Replay the identical requestId/body; assert the same job and no second charge/count.
 7. Save, read, and delete an owner-only history thumbnail.
 8. Self-delete the disposable account; assert auth/login fail and its image URL is 404.
@@ -92,7 +92,7 @@ try {
 
   const initial = await me(api);
   assertOwner(initial);
-  assert.equal(initial.totalCount, 0);
+  assert.equal(Object.hasOwn(initial, 'totalCount'), false);
   assertBalance(initial.account, 1000);
 
   const prompt = `A clean geometric green light study on a dark background, product visualization, no text. ${username}`;
@@ -122,7 +122,7 @@ try {
   const afterFirst = await me(api);
   assertOwner(afterFirst);
   assertBalance(afterFirst.account, 900);
-  assert.equal(afterFirst.totalCount, 1);
+  assert.equal(Object.hasOwn(afterFirst, 'totalCount'), false);
   const image = await inspectImage(context, imagePath);
   log('image-ok', { contentType: image.contentType, bytes: image.bytes,
     width: image.width, height: image.height, sha256: image.sha256 });
@@ -134,7 +134,7 @@ try {
   assert.equal(replay.account?.balances?.available, 900);
   const afterReplay = await me(api);
   assertBalance(afterReplay.account, 900);
-  assert.equal(afterReplay.totalCount, 1);
+  assert.equal(Object.hasOwn(afterReplay, 'totalCount'), false);
 
   assert.deepEqual((await history(api)).items, []);
   await readJson(api.post(endpoint('/api/history'), { data: {

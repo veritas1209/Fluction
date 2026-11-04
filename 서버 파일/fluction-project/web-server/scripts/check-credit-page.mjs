@@ -42,7 +42,7 @@ try {
     const unexpected=[];
     await page.route('**/api/**', async route=>{
       const path = new URL(route.request().url()).pathname;
-      if(path==='/api/auth/me') return route.fulfill({status:authStatus,json:authStatus===200?{username:'namunamu',userId:'fixture-credit-page',role:'user',totalCount:4,account}:{}});
+      if(path==='/api/auth/me') return route.fulfill({status:authStatus,json:authStatus===200?{username:'namunamu',userId:'fixture-credit-page',role:'user',account}:{}});
       if(path==='/api/generate/config') return route.fulfill({json:{profile:profiles[0],profiles,availableProfiles:[profiles[0]],account}});
       if(path==='/api/history' && route.request().method()==='GET') return route.fulfill({json:{items:[
         {id:'a',prompt:'별이 빛나는 밤하늘',ratio:'1:1',quality:'medium',steps:8,seed:42,profile:'turbo',thumbnail:'/gallery/sunrise-v2.webp',createdAt:new Date().toISOString(),credits:100,creditStatus:'charged'},

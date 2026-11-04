@@ -2,7 +2,7 @@
 // 이용약관 페이지
 
 import Navbar from '@/components/Navbar';
-import CosmicBackground from '@/components/CosmicBackground';
+import AmbientPage from '@/components/AmbientPage';
 import Link from 'next/link';
 import { ORDINARY_DAILY_CREDITS, PRO_DAILY_CREDITS, PRO_PERIOD_CREDITS } from '@/lib/credits';
 import { FREE_ORIGINAL_RETENTION_DAYS, PRO_ORIGINAL_RETENTION_DAYS, LEGACY_HISTORY_RETENTION_DAYS, LEGACY_HISTORY_LIMIT } from '@/lib/retention-policy';
@@ -13,8 +13,7 @@ export const metadata = {
 
 export default function TermsPage() {
   return (
-    <>
-      <CosmicBackground position="center" />
+    <AmbientPage>
       <Navbar variant="default" />
 
       <main
@@ -260,7 +259,7 @@ export default function TermsPage() {
           </div>
         </div>
       </main>
-    </>
+    </AmbientPage>
   );
 }
 

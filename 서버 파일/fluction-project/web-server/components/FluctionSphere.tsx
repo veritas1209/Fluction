@@ -223,7 +223,7 @@ export default function FluctionSphere({
 
       const uniforms = {
         positionTexture: { value: gpuCompute.getCurrentRenderTarget(positionVariable).texture },
-        sphereColor: { value: new THREE.Color('#58ff8d') },
+        sphereColor: { value: new THREE.Color('#c4b5fd') },
         pointSize: { value: 1.35 },
         pixelRatio: { value: 1 },
         opacity: { value: 0.84 },
@@ -278,9 +278,9 @@ export default function FluctionSphere({
       applyQuality(currentTier);
 
       const palette = [
-        new THREE.Color('#58ff8d'), new THREE.Color('#00ff84'),
-        new THREE.Color('#00f5c4'), new THREE.Color('#45ff9a'),
-        new THREE.Color('#58ff8d'),
+        new THREE.Color('#c4b5fd'), new THREE.Color('#a78bfa'),
+        new THREE.Color('#8f4cff'), new THREE.Color('#d8c4ff'),
+        new THREE.Color('#c4b5fd'),
       ];
       const currentColor = new THREE.Color();
       const mouseDelta = { x: 0, y: 0 };
@@ -386,7 +386,8 @@ export default function FluctionSphere({
         }
 
         lastRenderedAt = now;
-        const elapsed = (now - startedAt) / 1000;
+        // RAF's frame timestamp can precede initialization within that frame.
+        const elapsed = Math.max(0, now - startedAt) / 1000;
         smoothDelta.x += (mouseDelta.x - smoothDelta.x) * 0.12;
         smoothDelta.y += (mouseDelta.y - smoothDelta.y) * 0.12;
         mouseDelta.x = 0;

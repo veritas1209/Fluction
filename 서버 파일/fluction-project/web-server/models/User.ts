@@ -25,7 +25,6 @@ const UserSchema = new mongoose.Schema({
   // ─── 사용량 ───
   dailyCount:   { type: Number, default: 0 },
   dailyResetAt: { type: Date,   default: null },  // 다음 KST 자정 (UTC로 저장)
-  totalCount:   { type: Number, default: 0 },
 
   // ─── 동시성 ───
   inFlight:      { type: Boolean, default: false },

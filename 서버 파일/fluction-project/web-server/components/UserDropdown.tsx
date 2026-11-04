@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import AnimatedLogoutButton from './AnimatedLogoutButton';
 import type { CreditAccountView } from '@/lib/credits';
 
 interface UserInfo {
@@ -20,40 +21,48 @@ export default function UserDropdown({ user }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [logoutError, setLogoutError] = useState('');
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // 외부 클릭 시 닫기
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+      if (!logoutBusy && dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
     if (open) document.addEventListener('mousedown', onClick);
     return () => document.removeEventListener('mousedown', onClick);
-  }, [open]);
+  }, [open, logoutBusy]);
 
   // ESC로 닫기
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape' && !logoutBusy) setOpen(false);
     };
     if (open) document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, logoutBusy]);
 
-  const handleLogout = async () => {
+  const handleLogout = async (animation: Promise<void>): Promise<boolean> => {
     setLogoutError('');
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
     try {
-      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      const response = await fetch('/api/auth/logout', { method: 'POST', signal: controller.signal, keepalive: true });
       if (!response.ok) throw new Error('logout failed');
     } catch {
       setLogoutError('로그아웃하지 못했습니다. 잠시 후 다시 시도해주세요.');
-      return;
+      return false;
+    } finally {
+      window.clearTimeout(timeout);
     }
+    await animation;
     setOpen(false);
-    router.push('/');
+    window.dispatchEvent(new CustomEvent('user:refresh', { detail: { signedOut: true } }));
+    router.replace('/');
     router.refresh();
+    return true;
   };
 
   const initials = user.username.slice(0, 2).toUpperCase();
@@ -66,15 +75,13 @@ export default function UserDropdown({ user }: Props) {
       : `${availableCredits.toLocaleString('ko-KR')} C`;
   const dropdownCreditText = user.account?.isAdmin ? '차감 면제' : creditText;
 
-  // username 해시 → 색상 (단순)
-  const hash = user.username.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-  const hue = hash % 360;
-
   return (
     <div ref={dropdownRef} style={{ position: 'relative' }}>
       {/* 트리거 — 사용자명 + 아바타 */}
       <button
         className="user-trigger"
+        disabled={logoutBusy}
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         style={{
           display: 'flex',
@@ -99,7 +106,7 @@ export default function UserDropdown({ user }: Props) {
             width: '28px',
             height: '28px',
             borderRadius: '50%',
-            background: `linear-gradient(135deg, hsl(${hue}, 70%, 55%), hsl(${(hue + 40) % 360}, 70%, 45%))`,
+            background: 'var(--button-gradient)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -122,6 +129,12 @@ export default function UserDropdown({ user }: Props) {
       {open && (
         <div
           className="glass-card user-console"
+          onClickCapture={event => {
+            if (logoutBusy && !(event.target as Element).closest('[data-animated-logout]')) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
           style={{
             position: 'absolute',
             top: 'calc(100% + 0.5rem)',
@@ -140,7 +153,7 @@ export default function UserDropdown({ user }: Props) {
                 width: '48px',
                 height: '48px',
                 borderRadius: '50%',
-                background: `linear-gradient(135deg, hsl(${hue}, 70%, 55%), hsl(${(hue + 40) % 360}, 70%, 45%))`,
+                background: 'var(--button-gradient)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -268,19 +281,7 @@ export default function UserDropdown({ user }: Props) {
                </Link>
              )}
             {logoutError && <p role="alert" style={{ padding: '0.75rem', color: '#fca5a5', fontSize: '0.85rem' }}>{logoutError}</p>}
-            <button
-              onClick={handleLogout}
-              style={{ ...menuItemStyle, width: '100%', textAlign: 'left', color: '#fca5a5' }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(248, 113, 113, 0.1)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              로그아웃
-            </button>
+            <AnimatedLogoutButton onLogout={handleLogout} onBusyChange={setLogoutBusy} />
           </div>
         </div>
       )}
@@ -288,22 +289,22 @@ export default function UserDropdown({ user }: Props) {
       <style jsx>{`
         .nav-credit-readout {
           padding-left: 0.55rem;
-          border-left: 1px solid rgba(0, 255, 106, 0.35);
-          color: var(--accent-green-glow);
+          border-left: 1px solid rgba(var(--accent-highlight-rgb), 0.35);
+          color: var(--accent-highlight-glow);
           font: 0.7rem/1 ui-monospace, SFMono-Regular, Consolas, monospace;
           white-space: nowrap;
         }
 
         .membership-chip {
           padding: 0.2rem 0.38rem;
-          border: 1px solid rgba(0, 255, 106, 0.34);
-          color: var(--accent-green-glow);
+          border: 1px solid rgba(var(--accent-highlight-rgb), 0.34);
+          color: var(--accent-highlight-glow);
           font: 0.57rem/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
           letter-spacing: 0.05em;
         }
 
-        .credit-link:hover { border-color: var(--accent-green-glow) !important; }
-        .credit-link:focus-visible { outline: 2px solid var(--accent-green-glow); outline-offset: 3px; }
+        .credit-link:hover { border-color: var(--accent-highlight-glow) !important; }
+        .credit-link:focus-visible { outline: 2px solid var(--accent-highlight-glow); outline-offset: 3px; }
 
         .credit-bucket-list {
           display: flex;
@@ -323,7 +324,7 @@ export default function UserDropdown({ user }: Props) {
         }
 
         .user-trigger:focus-visible {
-          outline: 2px solid var(--accent-green-glow);
+          outline: 2px solid var(--accent-highlight-glow);
           outline-offset: 3px;
         }
 

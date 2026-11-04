@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Audiowide } from "next/font/google";
 import "./globals.css";
+import "./button-motion.css";
+import InterfaceMotion from '@/components/InterfaceMotion';
 
 const audiowide = Audiowide({
   weight: "400",
@@ -45,6 +47,7 @@ export default function RootLayout({
   return (
     <html lang="ko">
       <body className={audiowide.variable}>
+        <InterfaceMotion />
         {children}
       </body>
     </html>

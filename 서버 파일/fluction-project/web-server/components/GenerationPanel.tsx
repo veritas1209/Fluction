@@ -12,6 +12,7 @@ import {
 } from '@/lib/workflow';
 import { PublicGenerationProfile } from '@/lib/generation-profile';
 import type { CreditAccountView } from '@/lib/credits';
+import StepsControl from './StepsControl';
 
 export interface GenParams {
   ratio: Ratio;
@@ -62,7 +63,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
     if (!mobileOpen) return;
     const previousFocus = document.activeElement as HTMLElement | null;
     const panelElement = mobilePanelRef.current;
-    const media = window.matchMedia('(min-width: 1024px)');
+    const media = window.matchMedia('(min-width: 1100px)');
     const focusable = () => Array.from(panelElement?.querySelectorAll<HTMLElement>(
       'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
     ) ?? []).filter(item => item.getClientRects().length > 0);
@@ -163,7 +164,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
               >
                 <span className="model-option-copy">
                   <strong>{item.id === 'turbo' ? 'FAST' : 'ADVANCED'}</strong>
-                  <small>{item.id === 'turbo' ? '빠르게 만들기 · 100 크레딧' : '세밀하게 조절 · 150 크레딧부터'}</small>
+                  <small>{item.id === 'turbo' ? '100 크레딧' : '150 크레딧부터'}</small>
                 </span>
                 <span className={`model-access ${advanced ? 'pro' : ''} ${locked ? 'locked' : ''}`}>
                   {locked && (
@@ -228,31 +229,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
 
       {/* ─── Steps ─── */}
       <Section title="Steps">
-        <div className="steps-row">
-          <span className="steps-value">{params.steps}회</span>
-        </div>
-        {profile?.fixedSteps ? (
-          <div className="fixed-step-track" aria-label={`${profile.defaultSteps}단계 고정`}>
-            <span />
-          </div>
-        ) : (
-          <>
-            <input
-              type="range"
-              aria-label="다듬기 횟수"
-              min={profile?.minSteps ?? params.steps}
-              max={profile?.maxSteps ?? params.steps}
-              value={params.steps}
-              disabled={!profile}
-              onChange={(e) => onChange({ ...params, steps: parseInt(e.target.value) })}
-              className="slider"
-            />
-            <div className="range-labels">
-              <span>{profile?.minSteps ?? '-'}</span>
-              <span>{profile?.maxSteps ?? '-'}</span>
-            </div>
-          </>
-        )}
+        <StepsControl profile={profile} value={params.steps} onChange={(steps) => onChange({ ...params, steps })} />
         <p className="hint">
           {profile?.fixedSteps ? `빠른 생성은 ${profile.defaultSteps}회로 고정돼요.` : '기본 28회 · 초과 시 1회당 10 크레딧'}
         </p>
@@ -274,7 +251,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
               onChange({ ...params, seed: v });
             }}
             className="input-glass"
-            style={{ flex: 1, fontSize: '0.85rem', padding: '0.5rem 0.7rem' }}
+            style={{ flex: 1, minWidth: 0, fontSize: 'calc(var(--panel-unit, 1rem) * .85)', padding: 'calc(var(--panel-unit, 1rem) * .5) calc(var(--panel-unit, 1rem) * .7)' }}
           />
           <button
             onClick={() => onChange({ ...params, seed: String(Math.floor(Math.random() * 1_000_000_000)) })}
@@ -282,12 +259,13 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
             title="번호 무작위 선택"
             aria-label="번호 무작위 선택"
           >
-            🎲
+            <svg className="seed-dice-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+              <path d="m12 2.8 9 4.5v9.4l-9 4.5-9-4.5V7.3Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+              <path d="m3.5 7.6 8.5 4.2 8.5-4.2M12 11.8v8.8" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+              <g fill="currentColor"><ellipse cx="12" cy="7.2" rx="1.1" ry=".65" /><ellipse cx="7.1" cy="11.7" rx=".7" ry=".95" /><ellipse cx="8.7" cy="16.1" rx=".7" ry=".95" /><ellipse cx="16.9" cy="11.7" rx=".7" ry=".95" /><ellipse cx="15.4" cy="16.3" rx=".7" ry=".95" /></g>
+            </svg>
           </button>
         </div>
-        <p className="hint">
-          같은 번호와 설명, 설정을 쓰면 비슷한 결과를 만들 수 있어요.
-        </p>
       </Section>
     </div>
   );
@@ -307,16 +285,13 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           aria-hidden="true"
         />
       )}
-      <aside ref={mobilePanelRef} className={`panel-mobile ${mobileOpen ? 'open' : ''}`}
+      <aside id="generation-mobile-settings" ref={mobilePanelRef} className={`panel-mobile ${mobileOpen ? 'open' : ''}`}
         inert={!mobileOpen} aria-hidden={!mobileOpen} role="dialog" aria-modal={mobileOpen || undefined}
         aria-label="생성 설정">
         <div className="mobile-header">
           <span className="mobile-title">설정</span>
           <button onClick={onMobileClose} className="close-btn" aria-label="닫기">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+            <span className={`button-morph-bars${mobileOpen ? ' is-open' : ''}`} aria-hidden="true"><i /><i /><i /></span>
           </button>
         </div>
         {panel}
@@ -355,7 +330,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
            패널 본문 (데탑/모바일 공통)
            ──────────────────────────────── */
         :global(.panel-inner) {
-          padding: 1.75rem 1.5rem;
+          padding: calc(var(--panel-unit, 1rem) * 1.75) calc(var(--panel-unit, 1rem) * 1.5);
           box-sizing: border-box;
           width: 100%;
         }
@@ -365,12 +340,12 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           align-items: center;
           justify-content: space-between;
           gap: 0.75rem;
-          margin: -0.25rem 0 1.4rem;
-          padding-bottom: 0.8rem;
-          border-bottom: 1px solid rgba(0, 255, 106, 0.52);
-          color: var(--accent-green-glow);
+          margin: calc(var(--panel-unit, 1rem) * -.25) 0 calc(var(--panel-unit, 1rem) * 1.4);
+          padding-bottom: calc(var(--panel-unit, 1rem) * .8);
+          border-bottom: 1px solid rgba(var(--accent-highlight-rgb), 0.52);
+          color: var(--accent-highlight-glow);
           font-family: var(--font-body);
-          font-size: 0.62rem;
+          font-size: calc(var(--panel-unit, 1rem) * .62);
           letter-spacing: 0.11em;
         }
 
@@ -380,8 +355,8 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           width: 5px;
           height: 5px;
           margin-right: 0.4rem;
-          background: var(--accent-green);
-          box-shadow: 0 0 9px var(--accent-green);
+          background: var(--accent-highlight);
+          box-shadow: 0 0 9px var(--accent-highlight);
         }
         :global(.panel-status.is-paused) {
           color: #e6c477;
@@ -396,31 +371,34 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
            데스크탑 — 좌측 고정 사이드바
            ──────────────────────────────── */
         .panel-desktop {
+          --panel-unit: clamp(1rem, calc(.5vw + 9.17px), 1.4rem);
           display: none;
-          position: fixed;
+          position: sticky;
           top: 88px;
-          left: 16px;
-          bottom: 16px;
-          width: 280px;
+          align-self: start;
+          width: 100%;
+          height: calc(var(--layout-viewport-height, 100dvh) - 88px - max(16px, env(safe-area-inset-bottom)));
+          min-width: 0;
           box-sizing: border-box;
           border-radius: 16px;
           border: 1px solid rgba(131, 96, 220, 0.42);
           background:
-            linear-gradient(rgba(0, 255, 106, 0.045) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(0, 255, 106, 0.045) 1px, transparent 1px),
+            linear-gradient(rgba(var(--accent-highlight-rgb), 0.045) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(var(--accent-highlight-rgb), 0.045) 1px, transparent 1px),
             linear-gradient(145deg, rgba(22, 16, 45, 0.94), rgba(8, 7, 20, 0.9));
           background-size: 26px 26px, 26px 26px, auto;
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
           border-right: 1px solid var(--border-subtle);
           overflow-y: auto;
+          overscroll-behavior-y: contain;
           z-index: 5;
           box-shadow:
             0 0 24px rgba(143, 76, 255, 0.2),
-            inset 0 1px rgba(0, 255, 106, 0.18);
+            inset 0 1px rgba(var(--accent-highlight-rgb), 0.18);
         }
 
-        @media (min-width: 1024px) {
+        @media (min-width: 1100px) {
           .panel-desktop {
             display: block;
           }
@@ -449,6 +427,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           -webkit-backdrop-filter: blur(16px);
           border-right: 1px solid rgba(139, 92, 246, 0.25);
           overflow-y: auto;
+          overscroll-behavior-y: contain;
           z-index: 61;
           transform: translateX(-100%);
           transition: transform 0.25s ease-out;
@@ -463,7 +442,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           transform: translateX(0);
         }
 
-        @media (min-width: 1024px) {
+        @media (min-width: 1100px) {
           .panel-mobile, .mobile-overlay {
             display: none !important;
           }
@@ -490,7 +469,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
         }
 
         .close-btn {
-          background: transparent;
+          background: var(--button-gradient);
           border: 1px solid var(--border-subtle);
           color: var(--text-primary);
           width: 32px;
@@ -504,7 +483,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
         }
 
         .close-btn:hover {
-          background: var(--bg-hover);
+          background: var(--button-gradient);
         }
 
         @keyframes fadeIn {
@@ -517,11 +496,11 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
            ──────────────────────────────── */
         :global(.section-title) {
           font-family: var(--font-body);
-          font-size: 0.72rem;
+          font-size: calc(var(--panel-unit, 1rem) * .72);
           letter-spacing: 0.05em;
           color: var(--text-secondary);
           text-transform: uppercase;
-          margin-bottom: 0.6rem;
+          margin-bottom: calc(var(--panel-unit, 1rem) * .6);
           display: block;
           padding-left: 0.1rem;
         }
@@ -529,24 +508,23 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
         :global(.grid-3) {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
-          gap: 0.4rem;
+          gap: calc(var(--panel-unit, 1rem) * .4);
         }
 
         :global(.option-btn) {
-          padding: 0.5rem 0;
+          padding: calc(var(--panel-unit, 1rem) * .5) 0;
           border-radius: 8px;
           border: 1px solid var(--border-subtle);
           background: rgba(10, 8, 20, 0.4);
           color: var(--text-secondary);
           font-family: var(--font-body);
-          font-size: 0.8rem;
+          font-size: calc(var(--panel-unit, 1rem) * .8);
           cursor: pointer;
           transition: all 0.15s;
         }
 
         :global(.option-btn:hover) {
-          border-color: var(--accent-violet);
-          color: var(--text-primary);
+          border-color: var(--button-periwinkle);
         }
 
         :global(.option-btn:disabled) {
@@ -555,23 +533,24 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
         }
 
         :global(.option-btn.active) {
-          background: linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(109, 40, 217, 0.2));
-          border-color: var(--accent-violet);
-          color: var(--text-primary);
+          background: var(--button-gradient);
+          border-color: var(--button-periwinkle);
+          color: var(--button-gradient-foreground);
+          text-shadow: 0 1px 2px rgba(13,13,52,.65);
           font-weight: 700;
           box-shadow: 0 0 12px rgba(139, 92, 246, 0.25);
         }
 
         :global(.hint) {
-          margin-top: 0.5rem;
-          font-size: 0.7rem;
+          margin-top: calc(var(--panel-unit, 1rem) * .5);
+          font-size: calc(var(--panel-unit, 1rem) * .7);
           color: var(--text-muted);
         }
 
         :global(.divider) {
           height: 1px;
-          background: linear-gradient(90deg, transparent, rgba(0, 255, 106, 0.62), transparent);
-          margin: 1.25rem 0;
+          background: linear-gradient(90deg,transparent,var(--button-indigo) 20%,var(--button-periwinkle) 80%,transparent);
+          margin: calc(var(--panel-unit, 1rem) * 1.25) 0;
         }
 
         /* Steps 슬라이더 */
@@ -590,7 +569,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
         }
 
         :global(.profile-label) {
-          color: var(--accent-green-glow);
+          color: var(--accent-highlight-glow);
           font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
           font-size: 0.62rem;
           letter-spacing: 0.04em;
@@ -599,31 +578,37 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
 
         :global(.model-options) {
           display: grid;
-          gap: 0.45rem;
+          gap: calc(var(--panel-unit, 1rem) * .45);
         }
 
         :global(.model-option) {
           display: flex;
-          min-height: 58px;
+          min-height: calc(var(--panel-unit, 1rem) * 3.625);
           align-items: center;
           justify-content: space-between;
           gap: 0.7rem;
           width: 100%;
-          padding: 0.65rem 0.7rem;
+          padding: calc(var(--panel-unit, 1rem) * .65) calc(var(--panel-unit, 1rem) * .7);
           border: 1px solid var(--border-subtle);
           background: rgba(3, 7, 15, 0.72);
           color: var(--text-secondary);
           font-family: var(--font-body);
           text-align: left;
           cursor: pointer;
-          clip-path: polygon(0 7px, 7px 0, 100% 0, 100% 100%, 0 100%);
+          border-radius: 11px;
+          overflow: hidden;
+          clip-path: none;
         }
 
         :global(.model-option.active) {
-          border-color: rgba(0, 255, 106, 0.58);
-          background: linear-gradient(90deg, rgba(0, 255, 106, 0.1), transparent), rgba(9, 8, 22, 0.88);
-          box-shadow: inset 3px 0 var(--accent-green);
+          border-color: var(--button-periwinkle);
+          background: var(--button-gradient);
+          box-shadow: inset 3px 0 #fff;
         }
+
+        :global(.model-option.active .model-option-copy strong),
+        :global(.model-option.active .model-option-copy small) { color: var(--button-gradient-foreground); text-shadow: 0 1px 2px rgba(13,13,52,.65); }
+        :global(.model-option.active .model-access) { color: var(--button-gradient-foreground); border-color: rgba(255,255,255,.5); }
 
         :global(.model-option.locked) {
           border-color: rgba(222, 178, 72, 0.32);
@@ -640,26 +625,26 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
         :global(.option-btn:focus-visible),
         :global(.dice-btn:focus-visible),
         :global(.slider:focus-visible) {
-          outline: 2px solid var(--accent-green-glow);
+          outline: 2px solid var(--button-periwinkle);
           outline-offset: 2px;
         }
 
         :global(.model-option-copy) {
           display: grid;
-          gap: 0.18rem;
+          gap: calc(var(--panel-unit, 1rem) * .18);
           min-width: 0;
         }
 
         :global(.model-option-copy strong) {
           color: var(--text-primary);
           font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-          font-size: 0.68rem;
+          font-size: calc(var(--panel-unit, 1rem) * .68);
           letter-spacing: 0.07em;
         }
 
         :global(.model-option-copy small) {
           color: var(--text-muted);
-          font-size: 0.68rem;
+          font-size: calc(var(--panel-unit, 1rem) * .68);
         }
 
         :global(.model-access) {
@@ -667,10 +652,10 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           align-items: center;
           gap: 0.24rem;
           flex: 0 0 auto;
-          padding: 0.15rem 0.34rem;
-          border: 1px solid rgba(0, 255, 106, 0.35);
-          color: var(--accent-green-glow);
-          font: 0.58rem/1.3 var(--font-body);
+          padding: calc(var(--panel-unit, 1rem) * .15) calc(var(--panel-unit, 1rem) * .34);
+          border: 1px solid rgba(var(--accent-highlight-rgb), 0.35);
+          color: var(--accent-highlight-glow);
+          font: calc(var(--panel-unit, 1rem) * .58)/1.3 var(--font-body);
           letter-spacing: 0.08em;
         }
 
@@ -742,17 +727,17 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           width: 100%;
           margin-top: 1.2rem;
           padding: 0.65rem 0.8rem;
-          border: 1px solid rgba(0, 255, 106, 0.52);
-          background: rgba(0, 255, 106, 0.09);
-          color: var(--accent-green-glow);
+          border: 1px solid var(--button-border);
+          background: var(--button-gradient);
+          color: var(--button-foreground);
           cursor: pointer;
           font: 0.72rem/1.2 var(--font-body);
           letter-spacing: 0.05em;
         }
 
-        :global(.pro-lock-confirm:hover) { background: rgba(0, 255, 106, 0.15); }
+        :global(.pro-lock-confirm:hover) { background: var(--button-gradient); }
         :global(.pro-lock-confirm:focus-visible) {
-          outline: 2px solid var(--accent-green-glow);
+          outline: 2px solid var(--accent-highlight-glow);
           outline-offset: 3px;
         }
 
@@ -761,7 +746,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           height: 4px;
           margin: 0.55rem 0 0.2rem;
           border-radius: 999px;
-          background: linear-gradient(90deg, var(--accent-violet), var(--accent-green));
+          background: linear-gradient(90deg, var(--accent-violet), var(--accent-highlight));
           box-shadow: 0 0 12px rgba(139, 92, 246, 0.3);
         }
 
@@ -773,7 +758,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
           height: 14px;
           border: 2px solid #fff;
           border-radius: 50%;
-          background: var(--accent-green);
+          background: var(--accent-highlight);
           transform: translateY(-50%);
         }
 
@@ -819,14 +804,15 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
         /* Seed */
         :global(.seed-row) {
           display: flex;
-          gap: 0.4rem;
+          gap: calc(var(--panel-unit, 1rem) * .4);
           align-items: stretch;
         }
 
         :global(.dice-btn) {
-          width: 36px;
-          background: rgba(10, 8, 20, 0.6);
-          border: 1px solid var(--border-subtle);
+          width: calc(var(--panel-unit, 1rem) * 2.25);
+          flex-shrink: 0;
+          background: var(--button-gradient);
+          border: 1px solid var(--button-border);
           border-radius: 8px;
           font-size: 1rem;
           cursor: pointer;
@@ -834,9 +820,10 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
         }
 
         :global(.dice-btn:hover) {
-          background: var(--bg-hover);
-          border-color: var(--accent-violet);
+          background: var(--button-gradient);
+          border-color: var(--button-periwinkle);
         }
+        :global(.panel-desktop .seed-dice-icon) { width:calc(var(--panel-unit) * 1.375); height:calc(var(--panel-unit) * 1.375); }
       `}</style>
     </>
   );

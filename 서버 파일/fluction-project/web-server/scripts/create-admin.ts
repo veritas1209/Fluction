@@ -19,7 +19,6 @@ const UserSchema = new mongoose.Schema({
   role: { type: String, enum: ['user', 'pro', 'admin'], default: 'user' },
   dailyCount:   { type: Number, default: 0 },
   dailyResetAt: { type: Date,   default: null },
-  totalCount:   { type: Number, default: 0 },
   inFlight:      { type: Boolean, default: false },
   inFlightSince: { type: Date,    default: null },
   createdAt: { type: Date, default: Date.now },

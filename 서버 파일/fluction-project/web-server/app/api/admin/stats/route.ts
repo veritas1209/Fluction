@@ -1,10 +1,9 @@
 // app/api/admin/stats/route.ts
 //
-// 통계 4개:
+// 통계 3개:
 //  - 전체 사용자 수
 //  - 오늘 가입자 수 (KST 기준)
 //  - 오늘 생성 수 (모든 사용자의 dailyCount 합)
-//  - 누적 생성 수 (모든 사용자의 totalCount 합)
 
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/crypto/jwt';
@@ -64,7 +63,6 @@ export async function GET(req: NextRequest) {
                 ],
               },
             },
-            totalCount: { $sum: '$totalCount' },
           },
         },
       ]),
@@ -80,13 +78,11 @@ export async function GET(req: NextRequest) {
     ]);
 
     const todayCount = sumResult[0]?.todayCount ?? 0;
-    const totalCount = sumResult[0]?.totalCount ?? 0;
 
     return NextResponse.json({
       totalUsers,
       todayUsers,
       todayCount,
-      totalCount,
       credits: {
         ordinary: creditResult[0]?.ordinary ?? 0,
         pro: creditResult[0]?.pro ?? 0,

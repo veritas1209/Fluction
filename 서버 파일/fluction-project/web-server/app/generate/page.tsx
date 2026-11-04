@@ -1,10 +1,13 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback, Suspense } from 'react';
+import { useState, useRef, useEffect, useCallback, Suspense, type CSSProperties } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Navbar from '@/components/Navbar';
-import CosmicBackground from '@/components/CosmicBackground';
+import GenerationVeilBackground from '@/components/GenerationVeilBackground';
+import GridSpotlight from '@/components/GridSpotlight';
+import './liquid-glass.css';
 import GenerationPanel, { GenParams } from '@/components/GenerationPanel';
+import ImageLightbox from '@/components/ImageLightbox';
 import {
   ratioToCss,
   DEFAULT_RATIO,
@@ -21,12 +24,7 @@ import {
 import type { CreditAccountView, CreditQuote } from '@/lib/credits';
 import { GenerationRequestScope, readApiResponse, retryAfterMilliseconds } from '@/lib/generation-client';
 import { GPU_PAUSED_MESSAGE } from '@/lib/generation-availability';
-
-const QUALITY_WIDTH_SCALE: Record<Quality, number> = {
-  low:    0.65,
-  medium: 0.82,
-  high:   1.0,
-};
+import { useGenerationLayout } from '@/lib/use-generation-layout';
 
 const VALID_RATIOS: Ratio[] = ['1:1', '16:9', '9:16', '4:3', '3:4'];
 const VALID_QUALITIES: Quality[] = ['low', 'medium', 'high'];
@@ -73,6 +71,13 @@ function GenerateInner() {
   const [promptText, setPromptText] = useState('');
   const [generating, setGenerating] = useState(false);
   const [images, setImages] = useState<string[]>([]);
+  const [buttonSuccess, setButtonSuccess] = useState(false);
+  useEffect(() => {
+    if (!images.length) { setButtonSuccess(false); return; }
+    setButtonSuccess(true);
+    const timer = window.setTimeout(() => setButtonSuccess(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [images]);
   const [error, setError] = useState('');
   const [panelOpen, setPanelOpen] = useState(false);
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
@@ -110,7 +115,7 @@ function GenerateInner() {
   });
 
   const [displayRatio, setDisplayRatio] = useState(params.ratio);
-  const [displayQuality, setDisplayQuality] = useState(params.quality);
+  const { workspaceRef, composerRef, announcementsRef, noticesRef } = useGenerationLayout();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -605,7 +610,6 @@ function GenerateInner() {
     });
     setImages([]);
     setDisplayRatio(intent.ratio);
-    setDisplayQuality(intent.quality);
 
     persistPendingGeneration(intent, authUserId);
 
@@ -849,7 +853,8 @@ function GenerateInner() {
 
   const workPending = !aiPaused && (generating || !!recoveryRequestId);
   const boxState = workPending ? 'generating' : images.length > 0 ? 'result' : aiPaused ? 'paused' : 'empty';
-  const widthScale = QUALITY_WIDTH_SCALE[displayQuality];
+  const previewRatio = (images.length > 0 || workPending) ? displayRatio : params.ratio;
+  const [previewWidth, previewHeight] = previewRatio.split(':').map(Number);
   const promptCodePoints = Array.from(promptText.trim()).length;
   const quoteReady = Boolean(quoteState && quoteState.signature === quoteSignature && !quoteLoading);
   const insufficientCredits = Boolean(
@@ -860,10 +865,11 @@ function GenerateInner() {
   );
 
   return (
-    <div className="generation-workspace">
-      <CosmicBackground position="center" still desktopMotion />
+    <div ref={workspaceRef} className="generation-workspace ui-copy" style={{ '--preview-ratio': previewWidth / previewHeight, '--preview-min-height': previewWidth < previewHeight ? '320px' : '180px' } as CSSProperties}>
+      <GenerationVeilBackground />
       <Navbar variant="authenticated" />
 
+      <div className="generation-layout">
       <GenerationPanel
         params={params}
         profiles={generationProfiles}
@@ -874,62 +880,36 @@ function GenerateInner() {
         onMobileClose={() => setPanelOpen(false)}
       />
 
-      <main
-        style={{
-          position: 'relative',
-          zIndex: 1,
-          minHeight: '100vh',
-          paddingTop: '88px',
-          paddingBottom: '250px',
-          paddingLeft: '1rem',
-          paddingRight: '1rem',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-        }}
-        className="generate-main"
-      >
+      <main className="generate-main">
+        <div ref={announcementsRef} className="generation-announcements">
         {!aiPaused && queueWait !== null && queueWait > 60 && <div role="status" className="queue-wait-notice">
           현재 이용자가 많아 생성 시작까지 약 {Math.ceil(queueWait / 60)}분 대기가 예상됩니다. 이미지 생성 시간은 별도이며 실제 대기 시간은 달라질 수 있어요.
         </div>}
+        </div>
         <button
-          onClick={() => setPanelOpen(true)}
+          onClick={() => setPanelOpen((value) => !value)}
           className="hamburger-btn"
-          aria-label="설정 열기"
+          aria-label={panelOpen ? '설정 닫기' : '설정 열기'}
+          aria-expanded={panelOpen}
+          aria-controls="generation-mobile-settings"
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-            <line x1="3" y1="6"  x2="21" y2="6"  />
-            <line x1="3" y1="12" x2="21" y2="12" />
-            <line x1="3" y1="18" x2="21" y2="18" />
-          </svg>
+          <span className={`button-morph-bars${panelOpen ? ' is-open' : ''}`} aria-hidden="true"><i /><i /><i /></span>
         </button>
 
-        <div
-          style={{
-            width: '100%',
-            maxWidth: '820px',
-            margin: '0 auto',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-          }}
-        >
+        <div className="preview-stack">
           <div
             className={`glass-card result-box result-box-${boxState}`}
             aria-busy={workPending}
             style={{
-              width: `${widthScale * 100}%`,
-              aspectRatio: ratioToCss(displayRatio),
-              maxHeight: 'calc(100vh - 320px)',
-              minHeight: '280px',
+              aspectRatio: ratioToCss(previewRatio),
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               overflow: 'hidden',
-              transition: 'width 0.35s ease, aspect-ratio 0.35s ease, box-shadow 0.4s ease',
               background: images.length > 0 ? '#000' : undefined,
             }}
           >
+            {images.length === 0 && <GridSpotlight />}
             {workPending ? (
               <GeneratingIndicator />
             ) : images.length > 0 ? (
@@ -949,6 +929,7 @@ function GenerateInner() {
             )}
           </div>
 
+          <div ref={noticesRef} className="preview-notices">
           {profileLoading ? (
             <div
               className="model-config-status"
@@ -990,9 +971,9 @@ function GenerateInner() {
                 padding: '0.75rem 1rem',
                 borderRadius: '0.5rem',
                 fontSize: '0.85rem',
-                background: error ? 'rgba(248, 113, 113, 0.1)' : 'rgba(0, 255, 106, 0.07)',
-                border: `1px solid ${error ? 'rgba(248, 113, 113, 0.3)' : 'rgba(0, 255, 106, 0.32)'}`,
-                color: error ? '#fca5a5' : 'var(--accent-green-glow)',
+                background: error ? 'rgba(248, 113, 113, 0.1)' : 'rgba(var(--accent-highlight-rgb), 0.07)',
+                border: `1px solid ${error ? 'rgba(248, 113, 113, 0.3)' : 'rgba(var(--accent-highlight-rgb), 0.32)'}`,
+                color: error ? '#fca5a5' : 'var(--accent-highlight-glow)',
               }}
             >
               <div>{error || refundNotice}</div>
@@ -1009,26 +990,11 @@ function GenerateInner() {
               )}
             </div>
           )}
+          </div>
         </div>
 
-        <div
-          className="prompt-bar"
-          style={{
-            position: 'fixed',
-            bottom: 0,
-            right: 0,
-            padding: '1rem 1rem 1.5rem',
-            background: 'transparent',
-            zIndex: 10,
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '820px',
-              margin: '0 auto',
-            }}
-          >
+        <div ref={composerRef} className="prompt-bar">
+          <div className="prompt-inner">
             <div
               className={'glass-card prompt-card' + (dragActive ? ' drag-active' : '')}
               onDragEnter={(event) => {
@@ -1042,6 +1008,7 @@ function GenerateInner() {
               onDrop={handleDrop}
               onPaste={handlePaste}
             >
+              <GridSpotlight />
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1138,12 +1105,16 @@ function GenerateInner() {
                 <button
                   onClick={handleGenerate}
                   disabled={aiPaused || workPending || !quoteReady || insufficientCredits || !promptText.trim() || promptCodePoints > MAX_PROMPT_CODE_POINTS}
-                  className="btn-primary send-btn"
+                  className="btn-primary send-btn button-action-state"
+                  data-state={workPending ? 'loading' : buttonSuccess ? 'success' : 'idle'}
+                  aria-busy={workPending}
                   aria-label={aiPaused ? 'GPU 다른 작업으로 이미지 생성 일시 중지' : referenceFile ? '이미지 편집' : '이미지 생성'}
                   title={aiPaused ? GPU_PAUSED_MESSAGE : undefined}
                 >
-                  {generating && !aiPaused ? (
+                  {workPending ? (
                     <Spinner />
+                  ) : buttonSuccess ? (
+                    <svg className="button-check-pop" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6" /></svg>
                   ) : (
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                       <line x1="22" y1="2" x2="11" y2="13" />
@@ -1170,17 +1141,76 @@ function GenerateInner() {
           </div>
         </div>
       </main>
+      </div>
 
       <style jsx global>{`
+        html:has(.generation-workspace), body:has(.generation-workspace) {
+          height:100%; min-height:0; overflow:hidden; overscroll-behavior:none;
+        }
         .generation-workspace {
+          --layout-viewport-height: 100dvh;
+          --composer-height: 120px;
+          --notice-height: 0px;
+          --keyboard-inset: 0px;
+          --workspace-top: 88px;
+          --settings-width: clamp(280px, calc(12.5vw + 110px), 420px);
+          --workspace-width: 1840px;
+          --content-width: 1280px;
+          --columns-gap: clamp(24px, 2.4vw, 40px);
+          --workspace-gap: clamp(24px, 2.5dvh, 36px);
+          --preview-height: clamp(var(--preview-min-height), min(calc(var(--layout-viewport-height) * .58), calc(var(--layout-viewport-height) - 104px - var(--composer-height) - var(--notice-height) - var(--workspace-gap) * 2)), 720px);
           position: relative;
           isolation: isolate;
-          min-height: 100svh;
+          height: 100dvh;
+          min-height: 0;
+          overflow: hidden;
         }
+        .generation-workspace .site-navbar-inner { max-width: var(--workspace-width) !important; }
+        .generation-layout {
+          display: grid;
+          grid-template-columns: var(--settings-width) minmax(0, 1fr);
+          gap: var(--columns-gap);
+          align-content: start;
+          align-items: start;
+          width: min(100%, var(--workspace-width));
+          height: 100dvh;
+          min-height: 0;
+          margin-inline: auto;
+          padding: var(--workspace-top) clamp(16px, 2vw, 24px) max(16px, env(safe-area-inset-bottom));
+        }
+        .generate-main {
+          position: relative;
+          z-index: 1;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: var(--workspace-gap);
+          width: 100%;
+          max-width: var(--content-width);
+          min-width: 0;
+          min-height: 0;
+          height: max(0px, calc(var(--layout-viewport-height) - var(--workspace-top) - var(--composer-height) - var(--workspace-gap)));
+          overflow-y: auto;
+          overscroll-behavior-y: contain;
+          justify-self: center;
+        }
+        .preview-stack { display:flex; flex:0 0 auto; flex-direction:column; align-items:center; width:100%; min-width:0; }
+        .preview-notices { display:flow-root; width:100%; overflow-wrap:anywhere; }
+        .generation-announcements { flex:0 0 auto; width:100%; min-width:0; }
+        .generation-announcements:empty { display:none; }
+        .prompt-bar {
+          position:fixed; bottom:0; left:0; right:0; z-index:10;
+          display:grid; grid-template-columns:var(--settings-width) minmax(0,1fr); column-gap:var(--columns-gap);
+          width:min(100%,var(--workspace-width)); min-width:0; margin-inline:auto;
+          padding:16px clamp(16px,2vw,24px) max(16px,env(safe-area-inset-bottom));
+          background:transparent; pointer-events:none;
+        }
+        .prompt-inner { grid-column:2; width:100%; max-width:var(--content-width); min-width:0; margin-inline:auto; pointer-events:auto; }
         /* A broad, translucent fade supports the composer without painting a
            solid black strip over the star field. No blur/composited motion. */
         .prompt-bar::before {
           content: '';
+          display: none;
           position: absolute;
           left: 0;
           right: 0;
@@ -1194,7 +1224,7 @@ function GenerateInner() {
           z-index: -1;
         }
         .queue-wait-notice {
-          width: 100%; max-width: 820px; margin: 0 0 1rem; padding: .75rem 1rem;
+          width: 100%; margin: 0; padding: .75rem 1rem;
           border: 1px solid #876732; border-left: 3px solid #e5b962;
           background: #19170f; color: #f1d799; font-size: .8rem; line-height: 1.65;
         }
@@ -1209,21 +1239,24 @@ function GenerateInner() {
         .gpu-paused-state p { color: var(--text-primary); font-size: 0.9rem; line-height: 1.65; margin: 0; word-break: keep-all; }
         .gpu-paused-state small { display: block; color: var(--text-muted); line-height: 1.6; margin-top: 0.5rem; }
         .gpu-paused-notice { color: #e6c477; font-size: 0.85rem; line-height: 1.65; margin-top: 1rem; word-break: keep-all; }
-        @media (min-width: 1024px) {
-          .generate-main {
-            padding-left: 336px !important;
-            padding-right: 40px !important;
+        @media (max-width: 1099px) {
+          .generation-workspace {
+            --workspace-top: 144px;
+            --workspace-gap: 16px;
+            --preview-height: max(var(--preview-min-height), calc(var(--layout-viewport-height) - 88px - 56px - var(--composer-height) - var(--notice-height) - 32px));
           }
-          .prompt-bar {
-            left: 312px !important;
-          }
+          .generation-layout { display:block; align-content:start; padding:var(--workspace-top) 16px max(16px,env(safe-area-inset-bottom)); }
+          .generate-main { max-width:820px; margin-inline:auto; }
+          .prompt-bar { display:block; bottom:var(--keyboard-inset); padding:16px 16px max(16px, env(safe-area-inset-bottom)); }
+          .prompt-inner { max-width:820px; }
+          .prompt-bar::before { display:block; height:calc(100% + 40px); }
+          .generation-workspace[data-compact-viewport='true'] .generate-main { height:max(0px,calc(var(--layout-viewport-height) - var(--workspace-top) - 16px)); }
+          .generation-workspace[data-compact-viewport='true'] .prompt-bar { position:relative; inset:auto; padding:0; }
+          .generation-workspace[data-compact-viewport='true'] .prompt-bar::before { display:none; }
         }
-
-        @media (max-width: 1023px) {
-          .queue-wait-notice { padding-left: 3.2rem; }
-          .prompt-bar {
-            left: 0 !important;
-          }
+        @media (min-width:1100px) and (max-height:599px) {
+          .generate-main { height:max(0px,calc(var(--layout-viewport-height) - var(--workspace-top) - 16px)); justify-content:space-between; }
+          .prompt-bar { position:relative; inset:auto; display:block; flex:0 0 auto; width:100%; padding:0; pointer-events:auto; }
         }
 
         .hamburger-btn {
@@ -1235,26 +1268,31 @@ function GenerateInner() {
           width: 40px;
           height: 40px;
           border-radius: 10px;
-          background: rgba(10, 8, 20, 0.7);
+          background: var(--button-gradient);
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
-          border: 1px solid var(--border-subtle);
+          border: 1px solid var(--button-border);
           color: var(--text-primary);
           cursor: pointer;
           align-items: center;
           justify-content: center;
         }
 
-        @media (max-width: 1023px) {
+        @media (max-width: 1099px) {
           .hamburger-btn { display: flex; }
         }
 
-        .hamburger-btn:hover { background: var(--bg-hover); }
+        .hamburger-btn:hover { background: var(--button-gradient); }
 
         .result-box {
+          container-type: inline-size;
+          width: min(100%, calc(var(--preview-height) * var(--preview-ratio)));
+          flex: 0 0 auto;
           border: 1px solid rgba(139, 92, 246, 0.25) !important;
           will-change: box-shadow;
         }
+        .result-box-paused { width:100%; min-height:280px; aspect-ratio:auto !important; }
+        .generation-status { max-width:100%; overflow-wrap:anywhere; }
 
         .result-box-empty {
           box-shadow:
@@ -1288,13 +1326,13 @@ function GenerateInner() {
           box-shadow:
             0 0 20px rgba(139, 92, 246, 0.18),
             0 0 50px rgba(139, 92, 246, 0.08),
-            0 0 80px rgba(0, 255, 106, 0.075);
+            0 0 80px rgba(var(--accent-highlight-rgb), 0.075);
         }
 
         /* A clipped, full-panel animated shadow causes continuous rasterization
            on mobile. Keep the output surface still; only the small send spinner
            moves while the request is pending. */
-        @media (max-width: 1023px), (hover: none) and (pointer: coarse) {
+        @media (max-width: 1099px), (hover: none) and (pointer: coarse) {
           /* Cover completed results, input, navbar and settings too: the
              recordings show whole-page tile loss, not only loading animation. */
           .generation-workspace .glass-card,
@@ -1303,20 +1341,19 @@ function GenerateInner() {
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
           }
-          .generation-workspace .site-navbar,
-          .generation-workspace .hamburger-btn {
+          .generation-workspace .site-navbar {
             background: #090b17 !important;
           }
+          .generation-workspace .hamburger-btn { background: var(--button-gradient) !important; }
+          .generation-workspace .hamburger-btn:hover { background: var(--button-gradient) !important; }
           .generation-workspace .glass-card {
             background-color: #0c1020;
           }
-          .generate-main { min-height: 100svh !important; }
           .generate-main .result-box {
             will-change: auto;
             backdrop-filter: none;
             -webkit-backdrop-filter: none;
             transition: none !important;
-            max-height: calc(100svh - 320px) !important;
             animation: none !important;
             box-shadow: none;
           }
@@ -1377,7 +1414,7 @@ function GenerateInner() {
           align-self: end;
           min-width: 54px;
           padding: 0 0.25rem 0.05rem;
-          color: var(--accent-green-glow);
+          color: var(--accent-highlight-glow);
           font: 700 0.76rem/1 ui-monospace, SFMono-Regular, Consolas, monospace;
           letter-spacing: 0.02em;
           text-align: right;
@@ -1396,7 +1433,7 @@ function GenerateInner() {
 
         .refund-notice {
           margin-top: 0.35rem;
-          color: var(--accent-green-glow);
+          color: var(--accent-highlight-glow);
         }
 
         .profile-retry {
@@ -1411,8 +1448,8 @@ function GenerateInner() {
         }
 
         .prompt-card.drag-active {
-          border-color: rgba(0, 255, 106, 0.75) !important;
-          box-shadow: 0 0 28px rgba(0, 255, 106, 0.2), inset 0 0 36px rgba(0, 255, 106, 0.08);
+          border-color: rgba(var(--accent-highlight-rgb), 0.75) !important;
+          box-shadow: 0 0 28px rgba(var(--accent-highlight-rgb), 0.2), inset 0 0 36px rgba(var(--accent-highlight-rgb), 0.08);
         }
 
         .prompt-row {
@@ -1455,9 +1492,9 @@ function GenerateInner() {
           align-items: center;
           justify-content: center;
           flex: 0 0 auto;
-          border: 1px solid rgba(0, 255, 106, 0.3);
-          background: rgba(3, 20, 18, 0.7);
-          color: var(--accent-green-glow);
+          border: 1px solid var(--button-border);
+          background: var(--button-gradient);
+          color: var(--button-foreground);
           cursor: pointer;
           transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
         }
@@ -1466,19 +1503,19 @@ function GenerateInner() {
           width: 40px;
           height: 40px;
           margin: 0 0 0.16rem 0.05rem;
-          clip-path: polygon(0 8px, 8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+          clip-path: none;
         }
 
         .attach-btn:hover:not(:disabled),
         .reference-remove:hover:not(:disabled) {
-          border-color: var(--accent-green);
-          background: rgba(0, 255, 106, 0.11);
+          border-color: var(--button-periwinkle);
+          background: var(--button-gradient);
           transform: translateY(-1px);
         }
 
         .attach-btn:focus-visible,
         .reference-remove:focus-visible {
-          outline: 2px solid var(--accent-green);
+          outline: 2px solid var(--accent-highlight);
           outline-offset: 2px;
         }
 
@@ -1496,8 +1533,8 @@ function GenerateInner() {
           gap: 0.75rem;
           width: min(480px, calc(100% - 0.3rem));
           padding: 0.55rem 0.6rem;
-          border: 1px solid rgba(0, 255, 106, 0.34);
-          background: linear-gradient(90deg, rgba(0, 255, 106, 0.07), transparent 45%), rgba(5, 10, 22, 0.88);
+          border: 1px solid rgba(var(--accent-highlight-rgb), 0.34);
+          background: linear-gradient(90deg, rgba(var(--accent-highlight-rgb), 0.07), transparent 45%), rgba(5, 10, 22, 0.88);
           clip-path: polygon(0 10px, 10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
         }
 
@@ -1508,7 +1545,7 @@ function GenerateInner() {
           left: 10px;
           width: 84px;
           height: 2px;
-          background: linear-gradient(90deg, var(--accent-green), transparent);
+          background: var(--button-gradient);
         }
 
         .reference-thumb-wrap {
@@ -1533,8 +1570,8 @@ function GenerateInner() {
           bottom: 0;
           width: 12px;
           height: 12px;
-          border-right: 2px solid var(--accent-green);
-          border-bottom: 2px solid var(--accent-green);
+          border-right: 2px solid var(--accent-highlight);
+          border-bottom: 2px solid var(--accent-highlight);
         }
 
         .reference-meta {
@@ -1562,7 +1599,7 @@ function GenerateInner() {
         }
 
         .reference-mode {
-          color: var(--accent-green-glow);
+          color: var(--accent-highlight-glow);
           font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
           font-size: 0.59rem;
           letter-spacing: 0.11em;
@@ -1592,10 +1629,10 @@ function GenerateInner() {
           align-items: center;
           justify-content: center;
           gap: 0.25rem;
-          border: 1px solid var(--accent-green);
-          background: linear-gradient(rgba(0, 255, 106, 0.055) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 255, 106, 0.055) 1px, transparent 1px), rgba(3, 9, 18, 0.96);
+          border: 1px solid var(--accent-highlight);
+          background: linear-gradient(rgba(var(--accent-highlight-rgb), 0.055) 1px, transparent 1px), linear-gradient(90deg, rgba(var(--accent-highlight-rgb), 0.055) 1px, transparent 1px), rgba(3, 9, 18, 0.96);
           background-size: 18px 18px;
-          color: var(--accent-green-glow);
+          color: var(--accent-highlight-glow);
           pointer-events: none;
         }
 
@@ -1689,8 +1726,7 @@ function EmptyState() {
   return (
     <div style={{ textAlign: 'center', padding: '0 1.5rem' }}>
       <div style={{ fontSize: '4rem', marginBottom: '1rem', opacity: 0.3, color: 'var(--accent-violet-glow)' }}>◈</div>
-      <p style={{ fontFamily: 'var(--font-audiowide), Audiowide, sans-serif', fontSize: '1.125rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>READY TO CREATE</p>
-      <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>프롬프트를 입력하고 우주에서 이미지를 가져오세요</p>
+      <p style={{ fontFamily: 'var(--font-audiowide), Audiowide, sans-serif', fontSize: '1.125rem', color: 'var(--text-secondary)' }}>READY TO CREATE</p>
     </div>
   );
 }
@@ -1722,16 +1758,20 @@ function GeneratingIndicator() {
 }
 
 function ImageDisplay({ images }: { images: string[] }) {
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       {images.map((url, i) => (
         <div key={i} style={{ position: 'relative', width: '100%', height: '100%' }} className="group">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url} alt={`생성된 이미지 ${i + 1}`}
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          <button type="button" className="result-image-open" aria-label={`생성된 이미지 ${i + 1} 크게 보기`}
+            onClick={() => setSelectedIndex(i)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt={`생성된 이미지 ${i + 1}`}
+              style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          </button>
 
           {/* AI 생성 라벨 — 한국 AI 기본법 라벨링 의무 */}
-          <div style={{
+          <div className="result-ai-label" style={{
             position: 'absolute', top: '1rem', left: '1rem',
             padding: '0.4rem 0.7rem', borderRadius: '8px',
             background: 'rgba(10, 8, 20, 0.8)', backdropFilter: 'blur(8px)',
@@ -1739,6 +1779,7 @@ function ImageDisplay({ images }: { images: string[] }) {
             border: '1px solid rgba(167, 139, 250, 0.3)',
             fontWeight: 600, letterSpacing: '0.02em',
             display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
+            pointerEvents: 'none',
           }}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <circle cx="12" cy="12" r="10" />
@@ -1748,10 +1789,10 @@ function ImageDisplay({ images }: { images: string[] }) {
           </div>
 
           <a href={url} download={`fluction-${Date.now()}.png`}
-            className="btn-ghost"
+            className="btn-ghost result-download"
             style={{
               position: 'absolute', top: '1rem', right: '1rem',
-              background: 'rgba(10, 8, 20, 0.8)', backdropFilter: 'blur(8px)',
+              background: 'var(--button-gradient)', backdropFilter: 'blur(8px)',
               display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
               textDecoration: 'none',
             }}>
@@ -1764,6 +1805,16 @@ function ImageDisplay({ images }: { images: string[] }) {
           </a>
         </div>
       ))}
+      {selectedIndex !== null && images[selectedIndex] && <ImageLightbox src={images[selectedIndex]}
+        alt={`생성된 이미지 ${selectedIndex + 1}`} onClose={() => setSelectedIndex(null)} />}
+      <style jsx>{`
+        .result-image-open { display:block; width:100%; height:100%; padding:0; border:0; background:transparent; cursor:zoom-in; }
+        .result-image-open:focus-visible { outline:3px solid var(--accent-highlight-glow); outline-offset:-4px; }
+        @container (max-width:360px) {
+          .result-ai-label { top:12px !important; left:12px !important; }
+          .result-download { top:auto !important; bottom:12px; right:12px !important; padding:10px 14px; font-size:13px; }
+        }
+      `}</style>
     </div>
   );
 }

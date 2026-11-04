@@ -1,0 +1,13 @@
+.page { position: relative; isolation: isolate; min-height: 100svh; }
+
+.page :global(.btn-primary),
+.page :global(.btn-ghost),
+.page :global(.site-navbar-action),
+.page :global(.user-trigger),
+.page :global(.mypage-action-button),
+.page :global(.mypage-ghost-button),
+.page :global(.mypage-danger-button) {
+  border-radius: 12px !important;
+  clip-path: none !important;
+  overflow: hidden;
+}

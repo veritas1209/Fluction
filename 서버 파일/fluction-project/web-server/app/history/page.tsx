@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
-import CosmicBackground from '@/components/CosmicBackground';
+import AmbientPage from '@/components/AmbientPage';
 
 interface HistoryItem {
   id: string;
@@ -42,7 +42,6 @@ export default function HistoryPage() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [authChecking, setAuthChecking] = useState(true);
-  const [totalCount, setTotalCount] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
 
@@ -55,8 +54,6 @@ export default function HistoryPage() {
           router.replace('/login');
           return;
         }
-        const accountData = await res.json();
-        setTotalCount(Number.isFinite(accountData.totalCount) ? accountData.totalCount : 0);
         setAuthChecking(false);
       } catch {
         router.replace('/login');
@@ -182,12 +179,11 @@ export default function HistoryPage() {
 
   if (authChecking) {
     return (
-      <>
-        <CosmicBackground position="center" />
+      <AmbientPage>
         <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
           <p>인증 확인 중...</p>
         </main>
-      </>
+      </AmbientPage>
     );
   }
 
@@ -195,8 +191,7 @@ export default function HistoryPage() {
   const anySelected = selected.size > 0;
 
   return (
-    <>
-      <CosmicBackground position="center" />
+    <AmbientPage>
       <Navbar variant="authenticated" />
 
       <main
@@ -292,7 +287,7 @@ export default function HistoryPage() {
             <div style={{ flex: 1 }} />
 
             <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-              누적 {totalCount.toLocaleString('ko-KR')}회 · 표시 {items.length}개
+              현재 목록 {items.length}개
             </span>
           </div>
 
@@ -342,7 +337,7 @@ export default function HistoryPage() {
           {hasMore && <button className="btn-ghost" disabled={working} onClick={() => void loadMore()} style={{ marginTop: '1rem', width: '100%' }}>이전 기록 더 보기</button>}
         </div>
       </main>
-    </>
+    </AmbientPage>
   );
 }
 
@@ -431,14 +426,14 @@ function HistoryRow({
           {actualProfile ? (actualProfile === 'base-dev' ? 'ADVANCED' : 'FAST') : '기존 모델 기록'} · {item.ratio} · {({ low: '낮음', medium: '표준', high: '높음' } as Record<string, string>)[item.quality] ?? item.quality} · Steps {actualSteps}
           {' · '}Seed {item.seed} · {formatRelative(item.createdAt)}
         </p>
-        <Link href="/credit" style={{ display: 'inline-block', marginTop: '0.4rem', padding: '0.3rem 0', color: 'var(--accent-green-glow)', fontSize: '0.75rem', textDecoration: 'underline', textUnderlineOffset: '3px' }}>
+        <Link href="/credit" style={{ display: 'inline-block', marginTop: '0.4rem', padding: '0.3rem 0', color: 'var(--accent-highlight-glow)', fontSize: '0.75rem', textDecoration: 'underline', textUnderlineOffset: '3px' }}>
           {typeof actualCredits === 'number'
             ? `사용 ${actualCredits.toLocaleString('ko-KR')} C${item.creditStatus === 'refunded' ? ' · 전액 반환' : item.creditStatus === 'exempt' ? ' · 관리자 면제' : ''}`
             : item.creditStatus === 'pending' ? '크레딧 정산 중' : '사용 크레딧 · 기록 없음'}
           {' '}<span aria-hidden="true">↗</span>
         </Link>
         {item.originalUrl && <div style={{ marginTop: '.35rem', fontSize: '.74rem', lineHeight: 1.7 }}>
-          <a href={item.originalUrl} style={{ color: 'var(--accent-green-glow)', textDecoration: 'underline' }}>원본 다운로드</a>
+          <a href={item.originalUrl} style={{ color: 'var(--accent-highlight-glow)', textDecoration: 'underline' }}>원본 다운로드</a>
           {item.expiresAt && <span style={{ marginLeft: '.5rem', color: new Date(item.expiresAt).getTime() - Date.now() < 2 * 86400_000 ? '#f1d799' : 'var(--text-muted)' }}>
             {new Date(item.expiresAt).toLocaleDateString('ko-KR')}까지 보관
             {new Date(item.expiresAt).getTime() - Date.now() < 2 * 86400_000 ? ' · 곧 만료됩니다. 지금 저장해주세요.' : ''}

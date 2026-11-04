@@ -127,7 +127,7 @@ export default function RegisterPage() {
   };
 
   const checkColor =
-    checkState === 'available' ? 'var(--accent-green-glow)' :
+    checkState === 'available' ? 'var(--accent-highlight-glow)' :
     checkState === 'taken' || checkState === 'invalid' ? '#f87171' :
     'var(--text-muted)';
 
@@ -244,7 +244,7 @@ export default function RegisterPage() {
 
             <div>
               <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                이메일 <span style={{ color: 'var(--accent-green-glow)' }}>(필수)</span>
+                이메일 <span style={{ color: 'var(--accent-highlight-glow)' }}>(필수)</span>
               </label>
               <input
                 ref={emailRef}

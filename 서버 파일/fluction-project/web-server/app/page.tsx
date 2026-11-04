@@ -7,6 +7,9 @@ import Link from 'next/link';
 import SpaceGallery, { type GalleryItem } from '@/components/SpaceGallery';
 import { useEffect, useRef, useState } from 'react';
 
+// Inline filter declarations survive the legacy CSS prefix/minification pass.
+const heroGlassStyle = { backdropFilter: 'blur(0.8px) saturate(120%)', WebkitBackdropFilter: 'blur(0.8px) saturate(120%)' };
+
 // ─── 갤러리 데이터 ───
 const galleryItems: GalleryItem[] = [
   {
@@ -61,23 +64,32 @@ export default function Home() {
 
   useEffect(() => {
     let cancelled = false;
+    let requestVersion = 0;
 
     const checkAuthentication = async () => {
+      const version = ++requestVersion;
       try {
         const response = await fetch('/api/auth/me', { cache: 'no-store' });
         const data = response.ok ? await response.json() : null;
-        if (!cancelled) setIsAuthenticated(Boolean(data?.username));
+        if (!cancelled && version === requestVersion) setIsAuthenticated(Boolean(data?.username));
       } catch {
-        if (!cancelled) setIsAuthenticated(false);
+        if (!cancelled && version === requestVersion) setIsAuthenticated(false);
       }
     };
 
     checkAuthentication();
-    window.addEventListener('user:refresh', checkAuthentication);
+    const onRefresh = (event: Event) => {
+      if ((event as CustomEvent<{ signedOut?: boolean }>).detail?.signedOut) {
+        requestVersion++;
+        setIsAuthenticated(false);
+      } else void checkAuthentication();
+    };
+    window.addEventListener('user:refresh', onRefresh);
 
     return () => {
       cancelled = true;
-      window.removeEventListener('user:refresh', checkAuthentication);
+      requestVersion++;
+      window.removeEventListener('user:refresh', onRefresh);
     };
   }, []);
 
@@ -106,7 +118,7 @@ export default function Home() {
   }, [galleryModalOpen]);
 
   return (
-    <>
+    <div className="home-page">
       <CosmicBackground position="center" />
       <Navbar variant="default" />
 
@@ -129,17 +141,17 @@ export default function Home() {
               className="home-hero-actions"
             >
               {isAuthenticated === true && (
-                <Link href="/generate" className="home-tech-button">
+                <Link href="/generate" className="home-tech-button" style={heroGlassStyle} data-galaxy-lens>
                   이미지 만들기
                 </Link>
               )}
               {isAuthenticated === false && (
                 <>
-                  <Link href="/register" className="home-tech-button">
-                    시작하기
-                  </Link>
-                  <Link href="/login" className="home-tech-button-ghost">
+                  <Link href="/login" className="home-tech-button-ghost" style={heroGlassStyle} data-galaxy-lens>
                     로그인
+                  </Link>
+                  <Link href="/register" className="home-tech-button" style={heroGlassStyle} data-galaxy-lens>
+                    회원가입
                   </Link>
                 </>
               )}
@@ -231,6 +243,16 @@ export default function Home() {
       )}
 
       <style jsx global>{`
+        .home-page {
+          --home-button-radius: 12px;
+          display: contents;
+        }
+        .home-page .site-navbar-action,
+        .home-page .user-trigger {
+          border-radius: var(--home-button-radius) !important;
+          clip-path: none !important;
+          overflow: hidden;
+        }
         .home-hero {
           min-height: calc(100svh - 72px);
           display: flex;
@@ -283,7 +305,6 @@ export default function Home() {
         }
         .home-tech-button,
         .home-tech-button-ghost {
-          --button-cut: 10px;
           position: relative;
           display: inline-flex;
           min-width: 158px;
@@ -291,7 +312,8 @@ export default function Home() {
           align-items: center;
           justify-content: center;
           padding: .9rem 1.8rem;
-          clip-path: polygon(var(--button-cut) 0, calc(100% - var(--button-cut)) 0, 100% var(--button-cut), 100% 100%, 0 100%, 0 var(--button-cut));
+          border-radius: var(--home-button-radius);
+          overflow: hidden;
           color: #fff;
           font-family: var(--font-body);
           font-size: 1rem;
@@ -301,25 +323,48 @@ export default function Home() {
           transition: transform 160ms ease, filter 160ms ease, background 160ms ease;
         }
         .home-tech-button {
-          border: 1px solid rgba(190,166,255,.9);
-          background: linear-gradient(90deg, rgba(255,255,255,.13), transparent 25%), #7540e8;
-          box-shadow: inset 0 0 18px rgba(255,255,255,.08), 0 8px 32px rgba(108,45,220,.28);
+          border: 1px solid var(--button-border);
+          background: var(--button-gradient);
+          color: var(--button-gradient-foreground);
+          text-shadow: 0 1px 2px rgba(13,13,52,.65);
+          box-shadow: inset 0 0 18px rgba(255,255,255,.08), 0 8px 32px rgba(79,70,229,.28);
+        }
+        .home-hero-actions .home-tech-button,
+        .home-hero-actions .home-tech-button-ghost {
+          isolation: isolate;
+          border-color: rgba(235,241,255,.74);
+          background: rgba(207,218,246,.13);
+          text-shadow: 0 1px 4px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.55);
+          box-shadow: inset 0 2px 3px rgba(255,255,255,.5), inset 0 -2px 4px rgba(8,10,26,.48), 0 0 0 1px rgba(210,226,255,.16), 0 12px 32px rgba(0,0,0,.48);
+        }
+        .home-tech-button::before,
+        .home-tech-button-ghost::before {
+          content: '';
+          position: absolute;
+          z-index: -1;
+          inset: 0;
+          border-radius: inherit;
+          pointer-events: none;
+          background: radial-gradient(ellipse 120% 150% at 15% -30%, rgba(255,255,255,.46), transparent 64%), linear-gradient(175deg, rgba(255,255,255,.2), transparent 45%, rgba(8,10,26,.16));
         }
         .home-tech-button::after,
         .home-tech-button-ghost::after {
           content: '';
           position: absolute;
-          right: 8px;
-          bottom: 7px;
-          width: 18px;
-          height: 2px;
-          background: currentColor;
-          opacity: .58;
+          z-index: 1;
+          inset: 0;
+          border-radius: inherit;
+          padding: 1px;
+          pointer-events: none;
+          background: linear-gradient(145deg, rgba(255,255,255,.95), rgba(255,255,255,.15) 32%, rgba(255,255,255,.04) 60%, rgba(255,255,255,.64));
+          -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          -webkit-mask-composite: xor;
+          mask-composite: exclude;
         }
         .home-tech-button-ghost {
-          border: 1px solid rgba(196,202,221,.26);
-          background: rgba(5,7,15,.74);
-          color: rgba(243,240,255,.9);
+          border: 1px solid var(--button-border);
+          background: var(--button-gradient);
+          color: var(--button-foreground);
         }
         .home-tech-button:hover,
         .home-tech-button-ghost:hover {
@@ -333,6 +378,10 @@ export default function Home() {
         .home-modal-nav:focus-visible {
           outline: 2px solid var(--accent-violet-glow);
           outline-offset: 4px;
+        }
+        @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+          .home-hero-actions .home-tech-button,
+          .home-hero-actions .home-tech-button-ghost { background: rgba(20,18,34,.72); }
         }
         .home-scroll-cue {
           position: absolute;
@@ -353,12 +402,12 @@ export default function Home() {
           animation: homeCueFloat 2s ease-in-out infinite;
         }
         .home-scroll-cue:hover {
-          color: var(--accent-green-glow);
-          text-shadow: 0 0 12px rgba(0,255,106,.5);
+          color: var(--accent-highlight-glow);
+          text-shadow: 0 0 12px rgba(var(--accent-highlight-rgb), .5);
         }
         .home-scroll-cue:focus-visible {
-          color: var(--accent-green-glow);
-          outline: 1px solid var(--accent-green);
+          color: var(--accent-highlight-glow);
+          outline: 1px solid var(--accent-highlight);
           outline-offset: 7px;
         }
         @keyframes homeCueFloat {
@@ -381,7 +430,7 @@ export default function Home() {
             linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px) 0 0 / 56px 56px,
             linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px) 0 0 / 56px 56px,
             rgba(5,7,15,.78);
-          box-shadow: 0 28px 90px rgba(0,0,0,.48), inset 0 0 48px rgba(67,219,154,.025);
+          box-shadow: 0 28px 90px rgba(0,0,0,.48), inset 0 0 48px rgba(var(--accent-highlight-rgb), .025);
           clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
         }
         .home-systems-header {
@@ -404,7 +453,7 @@ export default function Home() {
           display: inline-flex;
           align-items: center;
           gap: .48rem;
-          color: var(--accent-green-glow);
+          color: var(--accent-highlight-glow);
           font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           font-size: .7rem;
           letter-spacing: .08em;
@@ -414,8 +463,8 @@ export default function Home() {
           width: 7px;
           height: 7px;
           border-radius: 50%;
-          background: var(--accent-green);
-          box-shadow: 0 0 14px rgba(0,255,106,.96);
+          background: var(--accent-highlight);
+          box-shadow: 0 0 14px rgba(var(--accent-highlight-rgb), .96);
         }
         .home-feature-grid {
           display: grid;
@@ -438,20 +487,20 @@ export default function Home() {
           left: 16px;
           width: 24px;
           height: 24px;
-          border-top: 1px solid rgba(84,255,151,.8);
-          border-left: 1px solid rgba(84,255,151,.8);
+          border-top: 1px solid rgba(var(--accent-highlight-rgb), .8);
+          border-left: 1px solid rgba(var(--accent-highlight-rgb), .8);
         }
         .home-feature-unit::after {
           right: 16px;
           bottom: 16px;
           width: 36px;
           height: 3px;
-          background: rgba(50,255,131,.74);
+          background: rgba(var(--accent-highlight-rgb), .74);
         }
         .home-feature-index {
           display: block;
           margin-bottom: 3.7rem;
-          color: rgba(118,255,173,.96);
+          color: rgba(var(--accent-highlight-glow-rgb), .96);
           font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           font-size: .7rem;
           letter-spacing: .12em;
@@ -496,7 +545,7 @@ export default function Home() {
             linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px) 0 0 / 32px 32px,
             #070910;
           clip-path: polygon(var(--frame-cut) 0, 100% 0, 100% calc(100% - var(--frame-cut)), calc(100% - var(--frame-cut)) 100%, 0 100%, 0 var(--frame-cut));
-          box-shadow: 0 36px 120px rgba(0,0,0,.75), inset 0 0 44px rgba(0,255,106,.045);
+          box-shadow: 0 36px 120px rgba(0,0,0,.75), inset 0 0 44px rgba(var(--accent-highlight-rgb), .045);
           animation: homeModalDock 220ms cubic-bezier(.2,.8,.2,1) both;
         }
         @keyframes homeModalDock {
@@ -512,16 +561,16 @@ export default function Home() {
         }
         .home-modal-frame::before {
           inset: 8px;
-          border-top: 1px solid rgba(84,255,151,.56);
-          border-left: 1px solid rgba(84,255,151,.56);
+          border-top: 1px solid rgba(var(--accent-highlight-rgb), .56);
+          border-left: 1px solid rgba(var(--accent-highlight-rgb), .56);
         }
         .home-modal-frame::after {
           top: 0;
           left: 84px;
           width: 120px;
           height: 3px;
-          background: var(--accent-green);
-          box-shadow: 0 0 16px rgba(0,255,106,.82);
+          background: var(--accent-highlight);
+          box-shadow: 0 0 16px rgba(var(--accent-highlight-rgb), .82);
         }
         .home-modal-header {
           position: sticky;
@@ -538,7 +587,7 @@ export default function Home() {
         }
         .home-modal-eyebrow,
         .home-telemetry-label {
-          color: var(--accent-green-glow);
+          color: var(--accent-highlight-glow);
           font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           font-size: .68rem;
           letter-spacing: .15em;
@@ -556,17 +605,18 @@ export default function Home() {
           place-items: center;
           min-width: 44px;
           min-height: 44px;
-          border: 1px solid rgba(198,207,222,.26);
-          background: rgba(255,255,255,.025);
-          color: rgba(243,240,255,.88);
+          border-radius: var(--home-button-radius);
+          border: 1px solid var(--button-border);
+          background: var(--button-gradient);
+          color: var(--button-foreground);
           font-family: var(--font-body);
           cursor: pointer;
           transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
         }
         .home-modal-close:hover,
         .home-modal-nav:hover {
-          border-color: var(--accent-violet-glow);
-          background: rgba(139,92,246,.12);
+          border-color: var(--button-periwinkle);
+          background: var(--button-gradient);
           color: #fff;
         }
         .home-modal-body {
@@ -600,7 +650,7 @@ export default function Home() {
           padding: 1.4rem 1.2rem;
           background: rgba(8,11,18,.74);
         }
-        .home-telemetry-label { margin-bottom: .45rem; color: rgba(118,255,173,.92); }
+        .home-telemetry-label { margin-bottom: .45rem; color: rgba(var(--accent-highlight-glow-rgb), .92); }
         .home-modal-prompt {
           margin-bottom: auto;
           color: rgba(231,229,238,.9);
@@ -663,7 +713,7 @@ export default function Home() {
           .home-gallery-image-box { transition: none; }
         }
       `}</style>
-    </>
+    </div>
   );
 }
 
@@ -684,6 +734,7 @@ function FeatureUnit({
     </div>
   );
 }
+
 
 function GalleryModal({
   item,

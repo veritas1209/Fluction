@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GPUComputationRenderer } from 'three/addons/misc/GPUComputationRenderer.js';
 import { useEffect, useRef } from 'react';
+import { mountGalaxyLenses } from '@/lib/galaxy-lenses';
 
 // Geometry, palette and point styling follow the supplied Milky Way prototype.
 // Its per-star CPU integration is replaced with analytic vertex-shader motion.
@@ -10,7 +11,7 @@ const CONFIG = {
   speed: .35, width: 3, depth: .22, warp: .71, winding: .76, arms: 6,
   twist: 1.19, starSize: 3, brightness: 1.11, glow: .31, zoom: .87,
   tilt: -.44, hover: 1.82, brush: .89, returnSpeed: .37, drag: 5.76,
-  scrollEase: 4.1, acceleration: .95, twinkle: .1, coreSize: .27, coreLight: 1.5,
+  scrollEase: 14, acceleration: .95, twinkle: .1, coreSize: .27, coreLight: 1.5,
 };
 const MAX_POINTS = 68_000;
 const FLOW_SIZE = Math.ceil(Math.sqrt(MAX_POINTS));
@@ -23,6 +24,7 @@ type Diagnostics = {
   fps: number; cpuParticleUpdates: number; suspended: boolean;
   reducedMotion: boolean; activeAnimationLoops: number;
   flowSimulation: string; flowSteps: number; pointerEvents: number;
+  spread: number; targetSpread: number;
 };
 type GalaxyWindow = Window & { __FLUCTION_GALAXY_DIAGNOSTICS__?: Diagnostics };
 
@@ -233,6 +235,7 @@ export default function MilkyWayBackground({ paused = false }: { paused?: boolea
       frames: 0, fps: 0, cpuParticleUpdates: 0, suspended: false,
       reducedMotion: motionQuery.matches, activeAnimationLoops: 0,
       flowSimulation: 'original-spring-curl-gpu', flowSteps: 0, pointerEvents: 0,
+      spread: 0, targetSpread: 0,
     };
     const diagnosticWindow = window as GalaxyWindow;
     diagnosticWindow.__FLUCTION_GALAXY_DIAGNOSTICS__ = diagnostics;
@@ -280,6 +283,7 @@ export default function MilkyWayBackground({ paused = false }: { paused?: boolea
     const points = new THREE.Points(geometry, material);
     points.frustumCulled = false;
     group.add(points);
+    const lenses = mountGalaxyLenses(renderer, host, () => reconcile());
     let raf = 0, disposed = false, contextLost = false, last = performance.now(), lastRender = 0;
     let time = 0, flowTime = 0, spread = 0, targetSpread = 0;
     let tier: Tier = 'base', lastQualityChange = 0, sampleTime = last, sampleCount = 0;
@@ -304,7 +308,13 @@ export default function MilkyWayBackground({ paused = false }: { paused?: boolea
       diagnostics.particles = quality.count; diagnostics.tier = tier; diagnostics.dpr = dpr;
       flowUniforms.uRadius.value = Math.max(.14, Math.min(.30, 210 / height)) * CONFIG.brush;
     };
-    const onScroll = () => { targetSpread = Math.min(1, Math.max(0, window.scrollY / Math.max(1, document.documentElement.scrollHeight - window.innerHeight))); reconcile(); };
+    const onScroll = () => {
+      const start = 48;
+      const distance = Math.max(216, Math.min(360, window.innerHeight * .36));
+      targetSpread = Math.min(1, Math.max(0, (window.scrollY - start) / distance));
+      diagnostics.targetSpread = targetSpread;
+      reconcile();
+    };
     const isInteractive = (target: EventTarget | null) => target instanceof Element && !!target.closest('button,a,input,textarea,select,[contenteditable],[role="dialog"]');
     const onPointerMove = (event: PointerEvent) => {
       if (event.pointerType === 'touch' || motionQuery.matches || pausedRef.current || isInteractive(event.target)) return;
@@ -341,6 +351,7 @@ export default function MilkyWayBackground({ paused = false }: { paused?: boolea
       lastRender = now;
       if (!reduced) { time += renderDt; flowTime += renderDt * CONFIG.speed; }
       spread = reduced ? targetSpread : spread + (targetSpread - spread) * (1 - Math.exp(-renderDt * CONFIG.scrollEase));
+      diagnostics.spread = spread;
       const stiffness = pointer.dragging ? 65 : 16, damping = pointer.dragging ? 16 : 8.2;
       pointer.vPitch += ((pointer.targetPitch - pointer.pitch) * stiffness - pointer.vPitch * damping) * renderDt;
       pointer.vYaw += ((pointer.targetYaw - pointer.yaw) * stiffness - pointer.vYaw * damping) * renderDt;
@@ -375,6 +386,7 @@ export default function MilkyWayBackground({ paused = false }: { paused?: boolea
       }
       uniforms.uTime.value = time; uniforms.uFlowTime.value = flowTime; uniforms.uSpread.value = spread;
       renderer.render(scene, camera);
+      lenses.render();
       diagnostics.frames++;
       if (measuring && !reduced) {
         sampleCount++;
@@ -433,6 +445,7 @@ export default function MilkyWayBackground({ paused = false }: { paused?: boolea
       motionQuery.removeEventListener('change', reconcile);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       geometry.dispose(); material.dispose(); gpu.dispose();
+      lenses.dispose();
       flowTextures.forEach(texture => texture.dispose()); initialFlow.dispose();
       renderer.dispose(); renderer.forceContextLoss();
       renderer.domElement.remove();

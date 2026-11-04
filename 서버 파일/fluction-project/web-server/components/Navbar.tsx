@@ -26,32 +26,32 @@ export default function Navbar({ variant = 'default' }: Props) {
   useEffect(() => {
     if (variant === 'minimal') return;
 
-    const fetchUser = () => {
-      fetch('/api/auth/me')
-        .then((r) => {
-          if (!r.ok) return null;
-          return r.json();
-        })
-        .then((d) => {
-          if (d && d.username) {
-            setUser({
-              username: d.username,
-              email: d.email,
-              role: d.role,
-              account: d.account ?? null,
-            });
-          } else {
-            setUser(null);
-          }
-        })
-        .catch(() => setUser(null));
+    let active = true;
+    let requestVersion = 0;
+    const fetchUser = async () => {
+      const version = ++requestVersion;
+      try {
+        const response = await fetch('/api/auth/me', { cache: 'no-store' });
+        const data = response.ok ? await response.json() : null;
+        if (!active || version !== requestVersion) return;
+        setUser(data?.username ? {
+          username: data.username, email: data.email, role: data.role, account: data.account ?? null,
+        } : null);
+      } catch {
+        if (active && version === requestVersion) setUser(null);
+      }
     };
 
     fetchUser();
 
-    const onRefresh = () => fetchUser();
+    const onRefresh = (event: Event) => {
+      if ((event as CustomEvent<{ signedOut?: boolean }>).detail?.signedOut) {
+        requestVersion++;
+        setUser(null);
+      } else void fetchUser();
+    };
     window.addEventListener('user:refresh', onRefresh);
-    return () => window.removeEventListener('user:refresh', onRefresh);
+    return () => { active = false; requestVersion++; window.removeEventListener('user:refresh', onRefresh); };
   }, [variant]);
 
   return (
@@ -128,6 +128,17 @@ export default function Navbar({ variant = 'default' }: Props) {
           word-break: keep-all;
         }
 
+        .site-navbar-actions :global(.site-navbar-action) {
+          width:104px;
+          height:44px;
+          min-height:44px;
+          padding:0 !important;
+          font-size:.9rem;
+          font-weight:700;
+          line-height:1;
+          clip-path:none;
+        }
+
         @media (max-width: 520px) {
           .site-navbar-inner {
             padding: 0 0.85rem !important;
@@ -142,10 +153,15 @@ export default function Navbar({ variant = 'default' }: Props) {
             gap: 0.35rem !important;
           }
 
-          .site-navbar-action {
-            padding: 0.5rem 0.65rem !important;
+          .site-navbar-actions :global(.site-navbar-action) {
+            width:84px;
+            height:40px;
+            min-height:40px;
             font-size: 0.8rem !important;
           }
+        }
+        @media (max-width:360px) {
+          .site-navbar-actions :global(.site-navbar-action) { width:76px; }
         }
       `}</style>
     </nav>

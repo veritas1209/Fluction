@@ -89,7 +89,6 @@ function usageIncrement(now: Date) {
       $cond: [resetExpired, 1, { $add: [{ $ifNull: ['$dailyCount', 0] }, 1] }],
     },
     dailyResetAt: { $cond: [resetExpired, getNextKstMidnight(now), '$dailyResetAt'] },
-    totalCount: { $add: [{ $ifNull: ['$totalCount', 0] }, 1] },
   };
 }
 export async function commitUsage(userId: string, operationId?: string): Promise<void> {
@@ -140,6 +139,5 @@ export async function releaseSlot(userId: string, operationId?: string): Promise
 export async function refundUsage(userId: string): Promise<void> {
   await User.updateOne({ _id: userId }, [{ $set: {
     dailyCount: { $max: [{ $subtract: [{ $ifNull: ['$dailyCount', 0] }, 1] }, 0] },
-    totalCount: { $max: [{ $subtract: [{ $ifNull: ['$totalCount', 0] }, 1] }, 0] },
   } }], { updatePipeline: true });
 }

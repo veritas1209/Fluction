@@ -1,0 +1,13 @@
+.background {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 15% 70%, rgba(35, 11, 76, .7), transparent 75%),
+    radial-gradient(ellipse at 85% 30%, rgba(143, 220, 237, .08), transparent 75%),
+    #080b10;
+}
+.canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.background[data-render-status='fallback'] .canvas { visibility: hidden; }

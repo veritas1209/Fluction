@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
+import AmbientPage from '@/components/AmbientPage';
 import { ORDINARY_DAILY_CREDITS, PRO_DAILY_CREDITS, PRO_PERIOD_CREDITS, type CreditAccountView } from '@/lib/credits';
 import { CREDIT_PACKS, PRO_MONTHLY_PRICE_KRW } from '@/lib/credit-products';
 import styles from './credit.module.css';
@@ -31,7 +32,7 @@ export default function CreditPage() {
   useEffect(() => { void loadAccount(); }, [loadAccount]);
 
   return (
-    <>
+    <AmbientPage>
       <Navbar />
       <main className={styles.page}>
         <div className={styles.content}>
@@ -110,7 +111,7 @@ export default function CreditPage() {
                 {section === 'credits' && pack.discountPercent > 0 && <div className={styles.saving}><dt>충전 할인 · {pack.discountPercent}%</dt><dd>−{number(pack.credits - pack.priceKrw)}원</dd></div>}
                 <div className={styles.total}><dt>결제 예정 금액</dt><dd aria-live="polite">{number(section === 'pro' ? PRO_MONTHLY_PRICE_KRW : pack.priceKrw)}<small>원{section === 'pro' ? ' / 월' : ''}</small></dd></div>
               </dl>
-              <button type="button" className={styles.checkout} disabled aria-describedby="checkout-status">결제 준비 중</button>
+              <button type="button" className={`btn-primary ${styles.checkout}`} disabled aria-describedby="checkout-status">결제 준비 중</button>
               <p id="checkout-status" className={styles.checkoutNotice}>아직 결제할 수 없어요.<br />지금은 금액 청구나 크레딧 지급이 발생하지 않습니다.</p>
               {account?.membership.active && section === 'pro' && <p className={styles.activeNote}>현재 PRO를 이용 중이에요.</p>}
               <Link className={styles.backToCreate} href="/generate">이미지 만들러 가기 <span aria-hidden="true">→</span></Link>
@@ -126,6 +127,6 @@ export default function CreditPage() {
           </section>
         </div>
       </main>
-    </>
+    </AmbientPage>
   );
 }

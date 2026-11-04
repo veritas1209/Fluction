@@ -134,7 +134,7 @@ async function installFixtures(page, viewerAccount = baseAccount) {
   await page.route('**/api/auth/me', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ userId: 'credit-ui-fixture', username: 'fixture-admin', email: 'fixture@example.com', role: viewerAccount.isAdmin ? 'admin' : viewerAccount.membership.active ? 'pro' : 'user', totalCount: 37, createdAt: '2026-01-01T00:00:00.000Z', account: viewerAccount }),
+    body: JSON.stringify({ userId: 'credit-ui-fixture', username: 'fixture-admin', email: 'fixture@example.com', role: viewerAccount.isAdmin ? 'admin' : viewerAccount.membership.active ? 'pro' : 'user', createdAt: '2026-01-01T00:00:00.000Z', account: viewerAccount }),
   }));
   await page.route('**/api/generate/active', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"request":null}' }));
   await page.route('**/api/generate/config', (route) => route.fulfill({
@@ -148,11 +148,11 @@ async function installFixtures(page, viewerAccount = baseAccount) {
     await new Promise((resolve) => setTimeout(resolve, 180));
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(quoteFor(body, viewerAccount)) });
   });
-  await page.route('**/api/admin/stats', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ totalUsers: 1, todayUsers: 1, todayCount: 2, totalCount: 37 }) }));
+  await page.route('**/api/admin/stats', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ totalUsers: 1, todayUsers: 1, todayCount: 2 }) }));
   await page.route('**/api/admin/users*', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ users: [{ id: 'fixture-user', username: 'membership-fixture', email: 'pro@example.com', role: 'pro', totalCount: 37, inFlight: false, createdAt: '2026-01-01T00:00:00.000Z', account: baseAccount }], pagination: { page: 1, limit: 20, total: 1, totalPages: 1 } }),
+    body: JSON.stringify({ users: [{ id: 'fixture-user', username: 'membership-fixture', email: 'pro@example.com', role: 'pro', inFlight: false, createdAt: '2026-01-01T00:00:00.000Z', account: baseAccount }], pagination: { page: 1, limit: 20, total: 1, totalPages: 1 } }),
   }));
   await page.route('**/api/admin/users/*/membership', (route) => route.fulfill({
     status: 503,

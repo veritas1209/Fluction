@@ -2,7 +2,7 @@
 // 개인정보처리방침 — 개인정보 보호법 제30조에 따른 의무 게시
 
 import Navbar from '@/components/Navbar';
-import CosmicBackground from '@/components/CosmicBackground';
+import AmbientPage from '@/components/AmbientPage';
 import Link from 'next/link';
 import { FREE_ORIGINAL_RETENTION_DAYS, PRO_ORIGINAL_RETENTION_DAYS, LEGACY_HISTORY_RETENTION_DAYS } from '@/lib/retention-policy';
 
@@ -12,8 +12,7 @@ export const metadata = {
 
 export default function PrivacyPage() {
   return (
-    <>
-      <CosmicBackground position="center" />
+    <AmbientPage>
       <Navbar variant="default" />
 
       <main
@@ -275,7 +274,7 @@ export default function PrivacyPage() {
           </div>
         </div>
       </main>
-    </>
+    </AmbientPage>
   );
 }
 

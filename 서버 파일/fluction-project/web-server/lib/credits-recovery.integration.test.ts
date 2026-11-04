@@ -179,11 +179,10 @@ test('credits recovery worker closes crash gaps fairly on standalone Mongo witho
     const validUser = await User.findById(valid.userId).lean<{
       activeGenerationRequestIds: string[];
       dailyCount: number;
-      totalCount: number;
     }>();
     assert.deepEqual(validUser?.activeGenerationRequestIds, []);
     assert.equal(validUser?.dailyCount, 1);
-    assert.equal(validUser?.totalCount, 1);
+    assert.equal(Object.hasOwn(validUser!, 'totalCount'), false);
     assert.ok((await GenerationRequest.findOne({ operationId: valid.operationId }).lean())?.usageFinalizedAt);
 
     const delivered = await reserveAttached('delivered-crash');
@@ -210,10 +209,11 @@ test('credits recovery worker closes crash gaps fairly on standalone Mongo witho
     assert.equal((await recoverGenerationRequest(delivered.operationId, delivered.userId)).outcome, 'delivered');
     const deliveredUser = await User.findById(delivered.userId).lean<{
       activeGenerationRequestIds: string[];
-      totalCount: number;
+      dailyCount: number;
     }>();
     assert.deepEqual(deliveredUser?.activeGenerationRequestIds, []);
-    assert.equal(deliveredUser?.totalCount, 1, 'usage finalization must be exact-once');
+    assert.equal(deliveredUser?.dailyCount, 1, 'usage finalization must be exact-once');
+    assert.equal(Object.hasOwn(deliveredUser!, 'totalCount'), false);
 
     const refunded = await reserveAttached('refunded-precedence');
     await commitCreditReservation(refunded.operationId);

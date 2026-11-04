@@ -1,0 +1,21 @@
+/* Interaction only: existing palette, type, layout and resting shapes are unchanged. */
+.ink-surface { position:relative; overflow:hidden; isolation:isolate; }
+.interface-ink { position:absolute; display:block; border-radius:50%; background:currentColor; opacity:0; transform:translate(-50%,-50%) scale(0); pointer-events:none; z-index:3; animation:button-ink .6s ease-out both; }
+@keyframes button-ink { 0% { transform:translate(-50%,-50%) scale(0); opacity:.16; } 70% { opacity:.07; } 100% { transform:translate(-50%,-50%) scale(1); opacity:0; } }
+.button-morph-bars { display:block; position:relative; width:18px; height:18px; }
+.button-morph-bars i { position:absolute; left:0; top:4px; width:18px; height:1.5px; border-radius:2px; background:currentColor; transition:transform .3s cubic-bezier(.22,1,.36,1),top .14s ease .12s,opacity .12s; }
+.button-morph-bars i:nth-child(2) { top:8px; }
+.button-morph-bars i:nth-child(3) { top:12px; }
+.button-morph-bars.is-open i { top:8px; transform:rotate(45deg); transition:top .14s,transform .3s cubic-bezier(.22,1,.36,1) .12s,opacity .12s; }
+.button-morph-bars.is-open i:nth-child(2) { opacity:0; transform:scaleX(0); }
+.button-morph-bars.is-open i:nth-child(3) { transform:rotate(-45deg); }
+.prompt-row .button-action-state { width:50px; justify-self:end; transition:width .28s ease,min-width .28s ease,border-radius .22s ease; }
+.prompt-row .button-action-state[data-state='loading'],.prompt-row .button-action-state[data-state='success'] { width:40px; min-width:40px; height:40px; padding:0 !important; clip-path:none !important; border-radius:50% !important; opacity:1; }
+.button-check-pop { animation:button-check-pop .36s cubic-bezier(.22,1,.36,1) both; }
+@keyframes button-check-pop { from { transform:scale(.4); opacity:0; } 65% { transform:scale(1.12); opacity:1; } to { transform:scale(1); opacity:1; } }
+@media(max-width:640px) { .prompt-row .button-action-state { width:44px; } }
+@media(prefers-reduced-motion:reduce) {
+  .interface-ink { display:none; }
+  .button-morph-bars i,.prompt-row .button-action-state { transition:none; }
+  .button-check-pop { animation:none; }
+}

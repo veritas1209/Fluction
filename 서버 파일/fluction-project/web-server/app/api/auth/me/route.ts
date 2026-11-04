@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   try {
     await connectDB();
     const user = await User.findById(payload.userId).lean<{
-      username: string; email: string | null; role: string; totalCount: number; createdAt: Date;
+      username: string; email: string | null; role: string; createdAt: Date;
     }>();
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 401 });
     const account = await getCreditAccount(payload.userId);
@@ -27,7 +27,6 @@ export async function GET(req: NextRequest) {
       username: user.username,
       email: user.email,
       role: account.isAdmin ? 'admin' : account.membership.active ? 'pro' : 'user',
-      totalCount: user.totalCount,
       createdAt: user.createdAt,
       account,
       credits: account,
