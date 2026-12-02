@@ -1,0 +1,13 @@
+[Unit]
+Description=ComfyUI GPU 0
+After=network.target
+
+[Service]
+User=user
+WorkingDirectory=/data/ComfyUI
+ExecStart=/bin/bash -c 'source /data/ComfyUI/venv/bin/activate && python main.py --listen 0.0.0.0 --port 8188 --cuda-device 0 --database-url sqlite:////data/ComfyUI/user/comfyui_gpu0.db 2>&1 | tee /data/logs/comfyui_gpu0.log'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

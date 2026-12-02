@@ -1,0 +1,21 @@
+[Unit]
+Description=MongoDB userdb Backup
+After=network.target mongod.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mongodb-backup.sh
+
+# 보안 강화 — root로 실행되지만 시스템 보호
+User=root
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups/mongodb
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+# 로그 식별자
+SyslogIdentifier=mongodb-backup
+

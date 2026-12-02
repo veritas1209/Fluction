@@ -1,0 +1,16 @@
+title = "FLUCTION secret scan"
+
+[extend]
+useDefault = true
+
+# Exact tokenizer SHA-256 values in one historical validation record.
+# They identify model files; they are not access credentials.
+[[allowlists]]
+description = "Historical tokenizer checksums only"
+condition = "AND"
+paths = ['''프라이빗클라우드 구축 운영/레거시/운영 기록/local-cleanup-20261015/gpu-validation\.json$''']
+regexTarget = "line"
+regexes = [
+  '''"tokenizer\.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"''',
+  '''"tokenizer_config\.json": "934e187433b06c5d28519e0347dd293084cf28621f00a86ae7e24e42f8b53e81"''',
+]

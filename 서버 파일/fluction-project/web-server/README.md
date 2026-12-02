@@ -1,64 +1,77 @@
-# FLUCTION web server
+# FLUCTION 웹 서버
 
-## 릴리즈 소스 기준
+Next.js App Router 기반 사용자 화면과 API입니다. 회원 인증, 이미지 생성 요청, 검열 연동, 크레딧 정산, 작업 복구, 내 기록 및 원본 다운로드를 담당합니다.
 
-2026-10-29 운영 릴리즈를 반영했다. FLUX.3/FLUX.2 호환 경로, 확장 프롬프트 재검토, 검열 사유 안내 및 GPU 일시 중지 안내를 포함한다. 전체 변경 범위·재현 조건·검증 결과는 상위 폴더의 [릴리즈 기록](../RELEASE-20261029.md)을 참조한다.
+공개 소스 기준은 2026-11-04 릴리즈입니다. FLUX.3·FLUX.2 호환 경로, 확장 프롬프트 재검토, GPU 일시 중지 안내와 반응형 UI를 포함합니다.
 
-공개본의 LB 기본 주소는 루프백이다. 분리 배포 시 `LB_URL` 등 환경변수를 실제 환경에 맞게 주입해야 한다. 개인키·토큰·운영 DB·실제 노드 주소·GPU ON/OFF 제어 도구는 이 저장소에 포함하지 않는다.
+[서비스 소개·시연](../../../README.md) · [운영 가이드](../OPERATIONS.md) · [FLUX.3 통합 기록](../RELEASE-20261029.md)
 
-## Node.js 운영 기준
+## 실행 환경
 
-- 운영·빌드 기준: Node.js 22 LTS, 최소 `22.23.4`.
-- `.nvmrc`는 검증한 보안 패치 버전 `22.23.4`를 지정한다. 이후 22.x 보안 업데이트 시 함께 갱신한다.
-- Node 18·20은 지원 종료 상태이므로 기존 문서의 20.19 기준을 신규 배포에 사용하지 않는다.
-- 2026-10-23 CVE-2026-111497 대응으로 실제 운영 프로세스의 `v22.23.4` 실행을 확인했다. Brotli 버전 표시가 `1.1.0`으로 유지되더라도 공식 수정 백포트가 포함된다.
-- 검증 결과와 백업 범위: 저장소 루트의 `archive/node22-security-20261023`.
+- Node.js: `.nvmrc`의 `22.23.4`가 이 공개 릴리즈의 재현 기준입니다.
+- 패키지 설치: `pnpm-lock.yaml`과 `pnpm-workspace.yaml`을 함께 사용합니다.
+- MongoDB, LB·검열 API, GPU 생성 런타임은 별도로 준비합니다.
+- 실제 모델 가중치·노드 설정·인증정보는 공개 소스에 포함하지 않습니다.
 
-## 인증 키 및 운영 보안
+## 환경 설정
 
-JWT 키는 자동 생성하지 않는다. `JWT_PRIVATE_KEY_FILE`과 `JWT_PUBLIC_KEY_FILE`에 애플리케이션 디렉터리 밖의 ES256 PKCS#8 개인키·SPKI 공개키 절대 경로를 지정해야 한다. Linux 개인키 권한은 `0640` 이하로 제한하고 실행 계정이 읽을 수 있게 그룹을 설정한다. 미들웨어에는 동일한 공개키를 `JWT_PUBLIC_KEY` 환경변수로 주입한다. 줄바꿈은 실제 줄바꿈 또는 `\\n` 형식을 사용할 수 있다.
+[web.env.example](../system-configs/web.env.example)을 참고하여 로컬 환경파일 또는 외부 환경변수를 준비합니다. 예시 토큰은 실제 인증정보로 사용하지 않습니다.
 
-운영 환경변수와 키는 `/etc/fluction`에서 관리하며 저장소, 소스 사본, 클라이언트 번들에 포함하지 않는다. 키 교체 시 웹 서비스를 재시작하고 이전 세션의 거부 및 새 로그인 동작을 확인한다. 이전 앱으로 되돌리더라도 폐기한 개인키를 복원해서는 안 된다.
+| 항목 | 용도 |
+| --- | --- |
+| `MONGODB_URI` | 사용자·세션·크레딧·작업 데이터 저장 |
+| `JWT_PRIVATE_KEY_FILE`, `JWT_PUBLIC_KEY_FILE` | 저장소 밖의 ES256 키 파일 경로 |
+| `JWT_PUBLIC_KEY` | 미들웨어의 세션 서명 검증 |
+| `LB_URL`, `LB_SHARED_TOKEN` | 생성 LB 연결 및 인증 |
+| `MODERATION_URL`, `MODERATION_SHARED_TOKEN` | 프롬프트 검열 연결 및 인증 |
+| `GENERATION_PIPELINE_TOKEN` | 확장 프롬프트 재검토의 전용 인증 |
+| `FLUCTION_GENERATION_ENGINE` | `flux3` 또는 `flux2` 경로 선택 |
+| `ORIGINAL_STORAGE_DIR` | 원본 이미지 보관 경로 |
 
-로그인 세션은 `WebSession` 컬렉션에서 만료 시각·사용자·JWT `jti`로 관리한다. 로그아웃은 해당 세션을 즉시 폐기하며 다른 기기의 세션을 유지한다. 비밀번호 변경·복구 시 사용자의 세션 버전이 증가하여 이전 세션을 모두 거부한다.
+JWT 키는 자동 생성하지 않습니다. ES256 PKCS#8 개인키·SPKI 공개키를 별도 발급하고 Linux 개인키 권한은 `0640` 이하로 제한합니다. 미들웨어의 공개키는 동일한 키 쌍을 사용합니다. 환경파일·키·토큰·운영 DB·사용자 이미지는 커밋하지 않습니다.
 
-테스트만 `NODE_ENV=test`와 `FLUCTION_EPHEMERAL_TEST_KEYS=1`을 함께 지정하여 메모리 내 임시 키를 사용할 수 있다. `scripts/run-reliability-tests.mjs`는 지정한 로컬 `mongod`로 격리된 DB를 시작한다. 운영 DB URI나 운영 키를 테스트에 전달하지 않는다.
+## 개발 및 빌드
 
-이미지 처리는 Sharp 0.35.5와 SVG 로더 차단을 사용한다. 참조 이미지의 선언 MIME뿐 아니라 PNG/JPEG/WebP 시그니처 및 디코딩 결과를 확인한다. 워터마크 글자는 SVG가 아닌 래스터로 렌더링한다.
-
-의존성 설치에는 `pnpm-lock.yaml`과 `pnpm-workspace.yaml`을 함께 사용하며, 빌드 스크립트는 명시적으로 허용한 도구만 실행한다.
-
-## Getting Started
-
-First, run the development server:
+필요한 외부 서비스와 환경변수를 준비한 후 이 폴더에서 실행합니다.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install --frozen-lockfile
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+프로덕션 빌드와 실행은 다음과 같습니다.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+pnpm build
+pnpm start
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+운영 배포에는 외부 환경파일을 주입하는 systemd 설정 예시를 참고합니다. 비공개 배포 도구와 GPU ON/OFF 제어 코드는 포함하지 않습니다.
 
-## Learn More
+## 주요 코드
 
-To learn more about Next.js, take a look at the following resources:
+| 경로 | 내용 |
+| --- | --- |
+| `app/` | 랜딩·생성·회원·관리자 화면과 API |
+| `components/` | 생성 패널, 설정, 헤더, 그래픽 효과 |
+| `lib/generation-profile.ts` | 엔진·생성 모드·스텝 설정 |
+| `lib/generation-client.ts` | 상태 조회·재연결·오류 복구 |
+| `lib/credits.ts` | 비용 계산·예약·정산 |
+| `lib/moderation.ts` | 단어 점수·Qwen 검열·차단 사유 |
+| `lib/original-store.ts` | 원본 이미지 저장·조회 |
+| `lib/retention-policy.ts` | FREE 7일·PRO 30일 보관 |
+| `models/` | 사용자·세션·작업·크레딧 모델 |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 인증·검열·원본 접근
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+서버의 `WebSession`에서 세션을 관리하고, 로그아웃 시 해당 세션을 폐기합니다. 비밀번호 변경·복구 시 이전 세션을 무효화합니다. PRO 권한과 크레딧 비용은 서버에서 확인합니다.
 
-## Deploy on Vercel
+검열 기본 정책은 선정성 점수 15점 즉시 차단과 그 외 요청의 Qwen 검토입니다. 전체 검열 비활성화와 관리자 우회는 서버 측 정책을 따릅니다. 확장 프롬프트도 재검토하며, 검열 서비스 장애를 차단 판정과 구분합니다.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+참조 이미지의 PNG·JPEG·WebP 시그니처와 디코딩 결과를 검사하고 SVG 입력을 제한합니다. 이미지·원본 API는 사용자 소유권과 보관 만료를 확인합니다.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 검증 도구
+
+테스트는 `lib/*.test.ts`와 `scripts/test-*.ts`에 있습니다. `scripts/run-reliability-tests.mjs`는 `FLUCTION_TEST_MONGOD`가 가리키는 로컬 MongoDB 실행 파일로 격리 DB를 생성합니다. 운영 DB URI와 운영 키는 테스트에 전달하지 않습니다.
+
+과거 보안 업데이트와 QA 결과는 [레거시 운영 기록](<../../../프라이빗클라우드 구축 운영/레거시/운영 기록/README.md>)에 보관합니다.

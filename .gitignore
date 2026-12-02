@@ -1,0 +1,38 @@
+# Local build and dependency files
+**/node_modules/
+**/.next/
+**/__pycache__/
+**/.pytest_cache/
+*.py[cod]
+*.log
+*.out
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Runtime configuration and secrets
+**/.env
+**/.env.*
+!**/.env.example
+**/*.env
+!**/*.env.example
+**/*.key
+!**/*.key.example
+**/*.pem
+**/*.p12
+**/*.pfx
+**/gpu-nodes.json
+**/flux3-system-prompts.json
+**/fluction-ai-control*
+**/qa-account.json
+**/*-manifest.json
+
+# Runtime data and model weights
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.safetensors
+**/*.gguf
+**/*.pt
+**/*.pth
+**/benchmark-artifacts/

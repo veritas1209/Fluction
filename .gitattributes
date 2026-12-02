@@ -1,0 +1,7 @@
+# Keep document and image bytes intact, including ASCII-encoded PDFs.
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.fntdata binary
