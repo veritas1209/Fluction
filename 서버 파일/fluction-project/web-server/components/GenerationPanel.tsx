@@ -13,6 +13,7 @@ import {
 import { PublicGenerationProfile } from '@/lib/generation-profile';
 import type { CreditAccountView } from '@/lib/credits';
 import StepsControl from './StepsControl';
+import GridSpotlight from './GridSpotlight';
 
 export interface GenParams {
   ratio: Ratio;
@@ -134,6 +135,7 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
   // 패널 본문 렌더링
   const panel = (
     <div className="panel-inner">
+      <GridSpotlight />
       <div className={aiPaused ? 'panel-status is-paused' : 'panel-status'} role="status">
         <span>생성 설정</span>
         <span>{aiPaused ? '다른 작업 처리 중' : '준비 완료'}</span>
@@ -330,6 +332,8 @@ export default function GenerationPanel({ params, profiles, account, onChange, m
            패널 본문 (데탑/모바일 공통)
            ──────────────────────────────── */
         :global(.panel-inner) {
+          position: relative;
+          isolation: isolate;
           padding: calc(var(--panel-unit, 1rem) * 1.75) calc(var(--panel-unit, 1rem) * 1.5);
           box-sizing: border-box;
           width: 100%;

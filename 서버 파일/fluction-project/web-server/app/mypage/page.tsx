@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import AmbientPage from '@/components/AmbientPage';
+import GridSpotlight from '@/components/GridSpotlight';
 import type { CreditAccountView } from '@/lib/credits';
 
 interface UserInfo {
@@ -113,6 +114,7 @@ export default function MyPage() {
         }
         .mypage-panel {
           position: relative;
+          isolation: isolate;
           border: 1px solid rgba(193,201,218,.22);
           border-radius: 0;
           background:
@@ -326,6 +328,7 @@ export default function MyPage() {
 function PolicySection() {
   return (
     <section className="mypage-panel" style={sectionStyle} aria-labelledby="policy-section-title">
+      <GridSpotlight />
       <h2 id="policy-section-title" style={sectionTitleStyle}>약관 및 정책</h2>
       <nav aria-label="약관 및 정책">
         <Link href="/terms" className="mypage-policy-link">
@@ -357,6 +360,7 @@ function CreditSection({ account }: { account: CreditAccountView | null }) {
   if (!account) {
     return (
       <section className="mypage-panel" style={sectionStyle}>
+        <GridSpotlight />
         <h2 style={sectionTitleStyle}>크레딧</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '.9rem' }}>크레딧 정보를 불러오지 못했습니다.</p>
       </section>
@@ -372,6 +376,7 @@ function CreditSection({ account }: { account: CreditAccountView | null }) {
         : 'ORDINARY';
   return (
     <section className="mypage-panel" style={sectionStyle} aria-labelledby="credit-section-title">
+      <GridSpotlight />
       <h2 id="credit-section-title" style={sectionTitleStyle}>크레딧 & 멤버십</h2>
       <div className="credit-overview-grid">
         <div className="credit-overview-cell">
@@ -450,6 +455,7 @@ function ProfileSection({ user, onUpdate }: { user: UserInfo; onUpdate: (email: 
 
   return (
     <section className="mypage-panel" style={sectionStyle}>
+      <GridSpotlight />
       <h2 style={sectionTitleStyle}>프로필</h2>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -531,6 +537,7 @@ function PasswordSection() {
 
   return (
     <section className="mypage-panel" style={sectionStyle}>
+      <GridSpotlight />
       <h2 style={sectionTitleStyle}>비밀번호 변경</h2>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -638,6 +645,7 @@ function DeleteSection({ username }: { username: string }) {
         borderColor: 'rgba(248, 113, 113, 0.3)',
       }}
     >
+      <GridSpotlight />
       <h2 style={{ ...sectionTitleStyle, color: '#fca5a5' }}>위험 구역</h2>
 
       <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>

@@ -12,7 +12,7 @@ const audiowide = Audiowide({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://web-server.tail3bc5b7.ts.net"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: "Fluction - AI 이미지 생성",
   description: "상상이 현실이 되는 가장 빠른 방법",
   openGraph: {

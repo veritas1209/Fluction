@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import AmbientPage from '@/components/AmbientPage';
+import GridSpotlight from '@/components/GridSpotlight';
 
 interface HistoryItem {
   id: string;
@@ -233,6 +234,7 @@ export default function HistoryPage() {
               flexWrap: 'wrap',
             }}
           >
+            <GridSpotlight />
             <label
               style={{
                 display: 'flex',
@@ -311,16 +313,19 @@ export default function HistoryPage() {
           {/* 목록 */}
           {loading ? (
             <div className="glass-card" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+              <GridSpotlight />
               로딩 중...
             </div>
           ) : items.length === 0 ? (
             <div className="glass-card" style={{ padding: '3rem', textAlign: 'center' }}>
+              <GridSpotlight />
               <div style={{ fontSize: '3rem', marginBottom: '1rem', opacity: 0.3, color: 'var(--accent-violet-glow)' }}>◇</div>
               <p style={{ color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>아직 기록이 없습니다</p>
               <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>이미지를 생성하면 자동으로 기록됩니다</p>
             </div>
           ) : (
             <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+              <GridSpotlight />
               {items.map((item, idx) => (
                 <HistoryRow
                   key={item.id}

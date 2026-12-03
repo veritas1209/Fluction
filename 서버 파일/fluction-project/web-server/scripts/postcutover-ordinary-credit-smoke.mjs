@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 
-const ORIGIN = 'https://web-server.tail3bc5b7.ts.net';
+const ORIGIN = process.env.FLUCTION_SMOKE_ORIGIN || 'http://127.0.0.1:3000';
 const CONFIRM = 'RUN_POST_CUTOVER_ORDINARY_CREDIT_SMOKE';
 const TERMS_VERSION = '2026-09-03';
 const PRIVACY_VERSION = '2026-09-03';
